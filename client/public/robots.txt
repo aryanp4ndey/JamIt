@@ -1,0 +1,17 @@
+# *
+User-agent: *
+Allow: /
+
+# *
+User-agent: *
+Disallow: /api/
+
+# *
+User-agent: *
+Disallow: /auth/
+
+# Host
+Host: https://blu3.in
+
+# Sitemaps
+Sitemap: https://blu3.in/sitemap.xml

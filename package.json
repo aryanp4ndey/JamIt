@@ -1,0 +1,14 @@
+{
+  "name": "jamit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JamIt — Real-time collaborative music listening rooms",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev:single",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "db:migrate": "npm --prefix server run db:migrate"
+  }
+}

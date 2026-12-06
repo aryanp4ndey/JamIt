@@ -1,0 +1,20 @@
+{
+  "name": "JamIt",
+  "scope": "/",
+  "short_name": "JamIt",
+  "description": "Real-time collaborative music rooms — listen together in sync",
+  "start_url": "/browse",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#334EAC",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/publiclogo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "categories": ["music", "entertainment"]
+}

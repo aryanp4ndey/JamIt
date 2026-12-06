@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/hooks/useAuth";
+import { RoomStars } from "@/components/Player/ui/RoomStars";
+import { StarIcon } from "@phosphor-icons/react";
+import Link from "next/link";
+import { VideoBackground } from "@/components/VideoBackground";
+
+export default function Home() {
+  const router = useRouter();
+  const { user, loading } = useAuth();
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace("/browse");
+    }
+  }, [user, loading, router]);
+
+  const [starsMounted, setStarsMounted] = useState(false);
+
+  useEffect(() => {
+    setStarsMounted(true);
+  }, []);
+
+  return (
+    <div className="relative min-h-dvh safe-area-top safe-area-bottom">
+      <div className="transition-opacity duration-500 opacity-100 pointer-events-auto">
+        <div className="w-full h-full bg-[#334EAC] relative">
+          <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+            <VideoBackground />
+            {/*<WaveBackground overlay={false} />*/}
+          </div>
+
+          {starsMounted && <RoomStars />}
+
+          <div className="relative z-10 gap-2 sm:h-dvh items-center justify-center flex flex-col h-full w-full overflow-hidden">
+            <div
+              className="mx-auto flex sm:border border-white/10 h-full sm:h-fit flex-col pb-0 px-0 sm:rounded-3xl
+              w-[55%] max-2xl:w-[75%] max-xl:w-[85%] max-lg:w-[92%] max-sm:w-full
+              filter shadow-[0_0_40px_rgba(0,0,0,0.6)]
+              sm:filter sm:shadow-[0_0_60px_rgba(0,0,0,0.5)]"
+            >
+              <div className="flex h-full mt-0 gap-0 sm:gap-2 pt-0 min-h-0">
+                <div className="relative w-full h-full flex flex-col lg:flex-row min-h-0 flex-1  gap-0 sm:gap-3 pb-0 lg:pb-0">
+                  <aside
+                    className="
+                    w-full lg:w-[50%] h-fit lg:h-full shrink-0 sm:min-h-125  lg:min-h-0
+                    max-sm:rounded-none sm:rounded-3xl
+                    max-sm:border-0 sm:border sm:border-white/10
+                    bg-white/5
+                    backdrop-blur-2xl
+                    filter drop-shadow-[0_0_40px_rgba(0,0,0,1)]
+                    sm:filter sm:drop-shadow-[0_0_60px_rgba(0,0,0,1)]
+                    overflow-visible
+                    relative transition-all duration-300
+                    max-sm:before:hidden sm:before:absolute sm:before:inset-0 sm:before:rounded-3xl sm:before:pointer-events-none sm:before:bg-linear-to-b sm:before:from-white/4 sm:before:to-transparent"
+                  >
+                    <div className="flex gap-5 md:gap-10  px-6 pt-16 py-8 md:py-8 flex-col h-full w-full justify-evenly items-center sm:items-start">
+                      <img
+                        src={"/logo/tvlogo.svg"}
+                        alt={"JamIt"}
+                        className="w-36 md:w-32 h-fit mx-auto sm:mx-0"
+                      />
+                      <div className="flex flex-col gap-3 text-center sm:text-left">
+                        <div className="text-4xl font-bold sm:text-5xl text-white">
+                          Listen Together <br /> Feel Together
+                          <StarIcon
+                            className="inline-block -mt-1"
+                            weight="fill"
+                            size={32}
+                          />
+                        </div>
+                        <div className="text-sm sm:text-xl text-white font-normal">
+                          Invite friends, stream together, and enjoy millions of
+                          songs in perfect sync.🥂
+                        </div>
+                      </div>
+                      <div className="flex relative flex-col w-full gap-2.5">
+                        <Link href="/login" className="btn-get-started">
+                          <span className="music-note py-2">
+                              <path d="M9.09 2a.9.9 0 0 1 .99.827l7.19 4.727a.9.9 0 0 1-.125 1.6l-7.19 4.727a9 9 0 0 1-9-9L9.99 3.72a9 9 0 0 1-.01-.827zM22.29 6c0 1.27-.1 2.54-.29 3.71l.01.25L22 10l-1.71 5.33a1.8 1.8 0 0 1-1.72.88l-4.16-2.72a1.8 1.8 0 0 1-.88-1.72L12 14l-4.29-3.25c-.19-.14-.25-.31-.25-.49s.06-.35.18-.49l4.27-3.25L5.49 8.5c-.16-.32-.11-.66.08-.9l.01-.25z"/>
+                              <circle cx="9" cy="6" r="3"/>
+                          </span>
+                        </Link>
+                        <Link
+                          href="/login"
+                          className="text-xs sm:text-sm underline underline-offset-4 text-white/80 font-normal hover:text-white transition-all duration-300 text-center sm:text-left"
+                        >
+                          Already logged in?
+                        </Link>
+                      </div>
+
+                      <hr className="border-t border-white/50 text-white/80 my-3 md:my-0 w-full" />
+                      <div className="flex flex-wrap justify-center  sm:justify-between w-full text-sm sm:text-lg font-normal gap-8">
+                        <div className="flex gap-2 text-sm sm:text-lg font-normal items-center flex-wrap justify-center sm:justify-start">
+                          <Link
+                            href={"/terms"}
+                            className=" hover:text-white transition-all duration-300"
+                          >
+                            Terms
+                          </Link>
+                          <span className="text-white/80">|</span>
+                          <Link
+                            href={"/privacy"}
+                            className=" hover:text-white transition-all duration-300"
+                          >
+                            Privacy
+                          </Link>
+
+                        </div>
+
+                        <div className="flex gap-2 items-center text-xs text-white/70">
+                          <span>JamIt · Synced Music Rooms</span>
+                        </div>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <aside
+                    className="
+                    flex-1 min-w-0 w-full lg:w-[50%] h-full lg:h-full shrink-0 min-h-95 sm:min-h-0 lg:min-h-0
+                    max-sm:rounded-none sm:rounded-3xl
+                    max-sm:border-0 sm:border-2 sm:border-white/8
+                    bg-white/5
+                    backdrop-blur-2xl
+                    filter drop-shadow-[0_0_40px_rgba(0,0,0,1)]
+                    sm:filter sm:drop-shadow-[0_0_60px_rgba(0,0,0,0.6)]
+                    overflow-visible
+                    transition-all duration-300
+                    max-sm:before:hidden sm:before:absolute sm:before:inset-0 sm:before:rounded-3xl sm:before:pointer-events-none sm:before:bg-gradient-to-b sm:before:from-white/[0.04] sm:before:to-transparent
+                    flex flex-col"
+                  >
+                    <img
+                      src={"/listen.gif"}
+                      alt={"gif"}
+                      className="w-full px-4 md:p-0 rounded-3xl h-full object-cover "
+                    />
+                  </aside>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

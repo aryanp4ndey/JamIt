@@ -1,0 +1,294 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap");
+
+@import "tailwindcss";
+@font-face {
+    font-family: "Marmelat-other";
+    src: url("/fonts/Marmelat Book.otf") format("opentype");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Marmelat";
+    src: url("/fonts/Marmelat-Medium.otf") format("opentype");
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Marmelat-bold";
+    src: url("/fonts/Marmelat-Bold.otf") format("opentype");
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Marmelat-black";
+    src: url("/fonts/Marmelat Black.otf") format("opentype");
+    font-style: normal;
+    font-weight: 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "SuisseIntl-Regular";
+    src: url("/fonts/SuisseIntl-Regular.ttf") format("truetype");
+    font-style: normal;
+}
+
+.milano {
+    font-family: "SuisseIntl-Regular", sans-serif;
+    font-optical-sizing: auto;
+    font-style: normal;
+    font-weight: 600;
+}
+
+:root {
+    --background: #ffffff;
+    --foreground: #171717;
+}
+
+.rotating-logo {
+    animation: rotate 10s linear infinite;
+    transform-origin: center;
+}
+
+@keyframes rotate {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --font-sans: "Marmelat", sans-serif;
+    --font-mono: "Marmelat", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --background: #0a0a0a;
+        --foreground: #ededed;
+    }
+}
+
+body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: "Marmelat", sans-serif;
+}
+
+.marmelat {
+    font-family: "Marmelat", sans-serif;
+}
+
+html,
+body,
+button,
+input,
+textarea,
+select {
+    font-family: "Manrope", sans-serif;
+}
+
+* {
+    font-family: "Manrope", sans-serif;
+}
+
+html,
+body {
+    min-height: 100%;
+}
+
+body {
+    background:
+        linear-gradient(180deg, rgba(10, 14, 29, 0.2), rgba(7, 10, 18, 0.85)),
+        var(--background);
+}
+
+.icon-inherit-color {
+    opacity: 1;
+    transition: opacity 0.15s ease;
+}
+
+.dot-glow {
+    opacity: 0;
+    animation: dot-glow 2s ease-in-out infinite;
+}
+
+@keyframes dot-glow {
+    0%,
+    100% {
+        opacity: 0;
+        text-shadow: 0 0 0px rgba(255, 255, 255, 0);
+    }
+    20%,
+    40% {
+        opacity: 1;
+        text-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
+    }
+}
+
+@keyframes starTwinkle {
+    0%, 100% { opacity: 0.2; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.2); }
+}
+
+.os-theme-bl3 {
+    --os-size: 4px;
+    --os-padding-perpendicular: 0;
+    --os-padding-axis: 0;
+    --os-track-border-radius: 0;
+    --os-handle-interactive-area-offset: 0;
+    --os-handle-border-radius: 999px;
+    --os-handle-bg: rgba(255, 255, 255, 1);
+    --os-handle-bg-hover: rgba(255, 255, 255, 1);
+    --os-handle-bg-active: rgba(255, 255, 255, 1);
+}
+
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+.safe-area-top { padding-top: env(safe-area-inset-top, 0px); }
+.safe-area-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.safe-area-left { padding-left: env(safe-area-inset-left, 0px); }
+.safe-area-right { padding-right: env(safe-area-inset-right, 0px); }
+
+.touch-manipulation { touch-action: manipulation; }
+.touch-none { touch-action: none; }
+
+::-webkit-scrollbar {
+    width: 2px;
+    height: 1.5px;
+}
+::-webkit-scrollbar-track {
+    background: none;
+}
+::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.5);
+    border-radius: 2rem;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.7);
+}
+
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes bounce { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.6)} }
+
+.grain {
+    position: fixed;
+    inset: -50%;
+    width: 200%;
+    height: 200%;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    opacity: 0.35;
+    z-index: 30;
+    animation: grain 7s steps(2) infinite;
+}
+
+@keyframes grain {
+    0%   { transform: translate(0,0) }
+    25%  { transform: translate(-1%,1%) }
+    50%  { transform: translate(1%,-1%) }
+    75%  { transform: translate(-1%,-1%) }
+    100% { transform: translate(0,0) }
+}
+
+@keyframes gradientShift {
+    0%, 100% { transform: scale(1) rotate(0deg); }
+    33%      { transform: scale(1.1) rotate(1.5deg); }
+    66%      { transform: scale(0.95) rotate(-0.75deg); }
+}
+
+.animate-gradient {
+    animation: gradientShift 20s ease-in-out infinite;
+}
+
+.btn-get-started {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.6rem 1rem;
+    background-color: transparent;
+    color: #e8e8e8;
+    font-size: 17px;
+    font-weight: 600;
+    border-radius: 10px;
+    width: 100%;
+    height: auto;
+    border: none;
+    text-transform:capitalize;
+    cursor: pointer;
+    overflow: hidden;
+    box-shadow: 0 10px 20px rgba(51, 51, 51, 0.2);
+    transition: all 0.3s cubic-bezier(0.23, 1, 0.320, 1);
+    text-decoration: none;
+}
+
+.btn-get-started::before {
+    content: "Let's Go!";
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    background: #ffffff30;
+    color: #fff;
+    transform: translate(0%, 90%);
+    z-index: 1;
+    position: absolute;
+    inset: 0;
+    transform-origin: bottom;
+    transition: all 0.6s cubic-bezier(0.23, 1, 0.320, 1);
+}
+
+.btn-get-started::after {
+    content: "Get Started";
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #ffffff;
+    color: #000000;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    transform-origin: top;
+    transform: translate(0%, 0%);
+    transition: all 0.6s cubic-bezier(0.23, 1, 0.320, 1);
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+}
+
+.btn-get-started:hover::before {
+    transform: translate(0%, 0%);
+}
+
+.btn-get-started:hover::after {
+    transform: translate(0%, -100%);
+}
+
+.btn-get-started:focus {
+    outline: none;
+}
+
+.btn-get-started:active {
+    scale: 0.95;
+}
+
+@media (min-width: 768px) {
+    .btn-get-started {
+        width: 150px;
+    }
+}

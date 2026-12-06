@@ -1,0 +1,19 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="jamitBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="jamitBars" x1="128" y1="120" x2="384" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#jamitBg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="96" stroke="rgba(255,255,255,0.16)" stroke-width="6"/>
+  <rect x="132" y="216" width="38" height="112" rx="19" fill="url(#jamitBars)"/>
+  <rect x="196" y="152" width="38" height="208" rx="19" fill="white"/>
+  <rect x="260" y="184" width="38" height="176" rx="19" fill="url(#jamitBars)"/>
+  <path d="M324 140C324 129.507 332.507 121 343 121C353.493 121 362 129.507 362 140V308C362 356.049 323.049 395 275 395H268C257.507 395 249 386.493 249 376C249 365.507 257.507 357 268 357H275C302.062 357 324 335.062 324 308V140Z" fill="white"/>
+</svg>
