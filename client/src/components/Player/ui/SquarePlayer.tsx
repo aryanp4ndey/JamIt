@@ -315,12 +315,12 @@ export function SquarePlayer({
       {/*<div className=" w-full py-4 px-4.5 sm:p-0 sm:absolute top-3 left-3 sm:rounded-full "></div>*/}
       <div className="w-full flex  items-center justify-between pt-4 pb  pb-8 px-4 sm:p-0 sm:pb-6  ">
         <Image
-          width={520}
-          height={372}
+          width={560}
+          height={260}
           src={"/logo/tvlogo.svg"}
           alt={"JamIt"}
           priority
-          className="w-20 sm:w-22 -mt-1"
+          className="w-24 sm:w-28 -mt-1"
         />
         <Profile size="lg" />
       </div>
