@@ -9,8 +9,8 @@ export function RoomFooter() {
       <Image
         alt="JamIt"
         src={"/logo/quote.svg"}
-        width={300}
-        height={400}
+        width={880}
+        height={250}
         className="h-full w-fit"
       />
 

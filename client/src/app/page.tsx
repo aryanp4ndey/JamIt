@@ -61,7 +61,7 @@ export default function Home() {
                       <img
                         src={"/logo/tvlogo.svg"}
                         alt={"JamIt"}
-                        className="w-36 md:w-32 h-fit mx-auto sm:mx-0"
+                        className="w-32 md:w-28 h-fit mx-auto sm:mx-0"
                       />
                       <div className="flex flex-col gap-3 text-center sm:text-left">
                         <div className="text-4xl font-bold sm:text-5xl text-white">
