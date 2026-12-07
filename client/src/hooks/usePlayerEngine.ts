@@ -83,6 +83,8 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     return activeAudioRef.current === "a" ? audio2Ref.current : audioRef.current;
   }
 
+  const startYTRef = useRef<(videoId: string, startTime: number) => void>(() => {});
+
   // ── Audio elements lifecycle ──
   useEffect(() => {
     const makeAudio = () => {
@@ -110,6 +112,13 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       });
       el.onerror = guard(() => {
         el.pause();
+        const vid = lastVideoIdRef.current;
+        if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid) && !resolvedYoutubeRef.current.has(vid)) {
+          resolvedYoutubeRef.current.add(vid);
+          resolvedUrlsRef.current.delete(vid);
+          startYTRef.current(vid, currentTimeRef.current);
+          return;
+        }
         if (!endedSentRef.current && !youtubeErrorRef.current) {
           endedSentRef.current = true;
           configRef.current.onTrackEnd();
@@ -482,6 +491,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     };
     tryInit();
   }, [startYTProgress, startAudio]);
+  startYTRef.current = startYT;
 
   // ── Stop current audio immediately (Layer 1: instant skip) ──
   const stopCurrentImmediately = useCallback(() => {

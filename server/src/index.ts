@@ -14,7 +14,9 @@ import playlistsRoute from "./routes/playlists.js";
 
 import { handleWS } from "./ws/handler.js";
 import { resolveJioSaavn, resolveJioSaavnById } from "./lib/jiosaavnAudio.js";
-import { searchYouTubeResults, getYoutubeMusicAlbumArt, getYouTubeVideoInfo, searchYouTubeWithMetadata, getYouTubeAudioUrl, getYouTubeAudioUrlFull, getYouTubeSuggestions } from "./lib/ytAudio.js";
+import { searchYouTubeResults, getYoutubeMusicAlbumArt, getYouTubeVideoInfo, searchYouTubeWithMetadata, getYouTubeAudioUrl, getYouTubeAudioUrlFull, getYouTubeSuggestions, downloadYouTubeAudioFile } from "./lib/ytAudio.js";
+import { createReadStream, statSync, existsSync } from "node:fs";
+import { Readable } from "node:stream";
 import { checkRateLimit } from "./lib/ratelimit.js";
 
 
@@ -194,6 +196,25 @@ app.get("/api/search", async (c) => {
   return c.json({ tracks });
 });
 
+async function isStreamReachable(url: string): Promise<boolean> {
+  try {
+    const isYoutube = url.includes("googlevideo.com") || url.includes("ytimg.com");
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": isYoutube ? "https://www.youtube.com/" : "https://www.jiosaavn.com/",
+        "Origin": isYoutube ? "https://www.youtube.com/" : "https://www.jiosaavn.com/",
+        "Range": "bytes=0-63",
+      },
+      signal: AbortSignal.timeout(3500),
+    });
+    res.body?.cancel().catch(() => {});
+    return res.ok || res.status === 206;
+  } catch {
+    return false;
+  }
+}
+
 app.post("/api/resolve", async (c) => {
   const payload = await verifyAuth(c);
   if (!payload) return c.json({ error: "Unauthorized" }, 401);
@@ -239,13 +260,13 @@ app.post("/api/resolve", async (c) => {
   }
 
   if (isYouTubeId) {
-    const ytAudioUrl = await getYouTubeAudioUrl(body.videoId, AbortSignal.timeout(6000));
-    if (ytAudioUrl) {
+    const ytAudioUrl = await getYouTubeAudioUrl(body.videoId, AbortSignal.timeout(8000));
+    if (ytAudioUrl && (await isStreamReachable(ytAudioUrl))) {
       return cacheAndReturn(ytAudioUrl, "youtube");
     }
   }
 
-  if (body.name?.trim()) {
+  if (!isYouTubeId && body.name?.trim()) {
     const yt = await searchYouTubeWithMetadata(`${body.name} ${body.artists || ""}`.trim());
     if (yt?.videoId) {
       return c.json({ source: "youtube", videoId: yt.videoId, image: yt.thumbnail });
@@ -288,8 +309,14 @@ app.post("/api/resolve-download", async (c) => {
   }
 
   const ytAudioUrl = await getYouTubeAudioUrlFull(body.videoId);
-  if (ytAudioUrl) {
+  if (ytAudioUrl && (await isStreamReachable(ytAudioUrl))) {
     audioCache.set(body.videoId, { cdnUrl: ytAudioUrl, fetchedAt: Date.now() });
+    return c.json({ source: "youtube", videoId: body.videoId, audioUrl: `/api/audio/${body.videoId}` });
+  }
+
+  const localFile = await downloadYouTubeAudioFile(body.videoId);
+  if (localFile) {
+    audioCache.set(body.videoId, { cdnUrl: `file://${localFile}`, fetchedAt: Date.now() });
     return c.json({ source: "youtube", videoId: body.videoId, audioUrl: `/api/audio/${body.videoId}` });
   }
 
@@ -435,7 +462,7 @@ async function resolveAudioUrl(videoId: string): Promise<string | null> {
     if (jioResult?.url) return jioResult.url;
   }
   if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-    const ytAudioUrl = await getYouTubeAudioUrl(videoId, AbortSignal.timeout(6000));
+    const ytAudioUrl = await getYouTubeAudioUrl(videoId, AbortSignal.timeout(15000));
     if (ytAudioUrl) return ytAudioUrl;
   }
   return null;
@@ -475,7 +502,53 @@ app.get("/api/audio/:videoId", async (c) => {
       audioCache.set(videoId, cached);
     }
   }
+  if (!cached) {
+    const localFile = await downloadYouTubeAudioFile(videoId);
+    if (localFile) {
+      cached = { cdnUrl: `file://${localFile}`, fetchedAt: Date.now() };
+      audioCache.set(videoId, cached);
+    }
+  }
   if (!cached) return c.json({ error: "Audio not found or expired" }, 404);
+
+  if (cached.cdnUrl.startsWith("file://")) {
+    const filePath = cached.cdnUrl.slice("file://".length);
+    if (!existsSync(filePath)) {
+      audioCache.delete(videoId);
+      return c.json({ error: "Audio file missing" }, 404);
+    }
+    const stat = statSync(filePath);
+    const total = stat.size;
+    const range = c.req.header("Range");
+    const commonHeaders: Record<string, string> = {
+      "Content-Type": "audio/mp4",
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+    };
+    const origin = c.req.header("origin");
+    if (origin && corsOrigins.includes(origin)) {
+      commonHeaders["Access-Control-Allow-Origin"] = origin;
+      commonHeaders["Access-Control-Allow-Credentials"] = "true";
+    }
+    if (range) {
+      const m = range.match(/bytes=(\d*)-(\d*)/);
+      const start = m?.[1] ? parseInt(m[1], 10) : 0;
+      const end = m?.[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+      const chunkSize = Math.max(0, end - start + 1);
+      const stream = Readable.toWeb(createReadStream(filePath, { start, end }));
+      return c.newResponse(stream as any, 206, {
+        ...commonHeaders,
+        "Content-Range": `bytes ${start}-${end}/${total}`,
+        "Content-Length": String(chunkSize),
+      });
+    }
+    const stream = Readable.toWeb(createReadStream(filePath));
+    return c.newResponse(stream as any, 200, {
+      ...commonHeaders,
+      "Content-Length": String(total),
+    });
+  }
 
   try {
     const isYoutube = cached.cdnUrl.includes("googlevideo.com") || cached.cdnUrl.includes("ytimg.com");
@@ -490,6 +563,19 @@ app.get("/api/audio/:videoId", async (c) => {
     if (!cdnRes.ok && cdnRes.status !== 206) {
       console.error(`[AudioProxy] CDN returned ${cdnRes.status} for ${videoId} (url=${cached.cdnUrl.slice(0, 80)})`);
       audioCache.delete(videoId);
+      if (isYoutube) {
+        const localFile = await downloadYouTubeAudioFile(videoId);
+        if (localFile && existsSync(localFile)) {
+          audioCache.set(videoId, { cdnUrl: `file://${localFile}`, fetchedAt: Date.now() });
+          const stat = statSync(localFile);
+          const stream = Readable.toWeb(createReadStream(localFile));
+          return c.newResponse(stream as any, 200, {
+            "Content-Type": "audio/mp4",
+            "Content-Length": String(stat.size),
+            "Accept-Ranges": "bytes",
+          });
+        }
+      }
       return c.json({ error: "Source unavailable" }, 404);
     }
 

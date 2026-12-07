@@ -82,7 +82,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`milano  text-black h-full antialiased`}>
+    <html lang="en" className={`milano  text-black h-full antialiased`} suppressHydrationWarning>
       <head>
         <link rel="manifest" href="/manifest.json" />
         <link rel="icon" href="/publiclogo.svg" type="image/svg+xml" />
@@ -95,6 +95,10 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="theme-color" content="#000000" />
         <meta name="application-name" content="JamIt" />
+      </head>
+      <body className="min-h-full flex flex-col">
+        <PlaylistsProvider>{children}</PlaylistsProvider>
+        <ServiceWorkerRegistrar />
         <script
           dangerouslySetInnerHTML={{
             __html: `console.log("%cJamIt — Listen Together", "font-size:24px;font-weight:600;color:#93C5FD;padding:4px 8px;");`,
@@ -138,10 +142,6 @@ export default function RootLayout({
             }),
           }}
         />
-      </head>
-      <body className="min-h-full flex flex-col">
-        <PlaylistsProvider>{children}</PlaylistsProvider>
-        <ServiceWorkerRegistrar />
       </body>
     </html>
   );

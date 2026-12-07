@@ -52,7 +52,7 @@ function preResolveTrack(roomCode: string, nt: QueueTrack | null | undefined): v
       if (jr?.url) url = `/api/audio/${nt.videoId}`;
     }
     if (!url && /^[a-zA-Z0-9_-]{11}$/.test(nt.videoId)) {
-      const yt = await getYouTubeAudioUrl(nt.videoId).catch(() => null);
+      const yt = await getYouTubeAudioUrl(nt.videoId, AbortSignal.timeout(15000)).catch(() => null);
       if (yt) url = `/api/audio/${nt.videoId}`;
     }
     if (url) broadcast(roomCode, { type: "track:preresolved", videoId: nt.videoId, audioUrl: url });

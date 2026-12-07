@@ -1,9 +1,47 @@
 
 import YTMusic from "ytmusic-api";
-import { execSync } from "child_process";
-import { existsSync } from "fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
 // @ts-ignore - ytdl-core-enhanced has broken typings
 import ytdl from "ytdl-core-enhanced";
+// @ts-ignore - yt-dlp-wrap ESM interop
+import YTDlpWrapModule from "yt-dlp-wrap";
+
+const execFileAsync = promisify(execFile);
+const YTDlpWrap = (YTDlpWrapModule as any).default || YTDlpWrapModule;
+const LOCAL_YTDLP_BIN = path.resolve(
+  process.cwd(),
+  ".bin",
+  process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp",
+);
+const AUDIO_CACHE_DIR = path.resolve(process.cwd(), ".audio-cache");
+let ytDlpEnsurePromise: Promise<string | null> | null = null;
+const inFlightAudioUrls = new Map<string, Promise<string | null>>();
+const inFlightDownloads = new Map<string, Promise<string | null>>();
+
+async function getYtDlpBinary(): Promise<string | null> {
+  if (existsSync(LOCAL_YTDLP_BIN)) return LOCAL_YTDLP_BIN;
+  if (!ytDlpEnsurePromise) {
+    ytDlpEnsurePromise = (async () => {
+      try {
+        await execFileAsync("yt-dlp", ["--version"], { timeout: 3000 });
+        return "yt-dlp";
+      } catch {
+        try {
+          mkdirSync(path.dirname(LOCAL_YTDLP_BIN), { recursive: true });
+          await YTDlpWrap.downloadFromGithub(LOCAL_YTDLP_BIN);
+          return existsSync(LOCAL_YTDLP_BIN) ? LOCAL_YTDLP_BIN : null;
+        } catch (err) {
+          console.error("[ytAudio] failed to obtain yt-dlp binary:", err);
+          return null;
+        }
+      }
+    })();
+  }
+  return ytDlpEnsurePromise;
+}
 
 let ytmusicInstance: YTMusic | null = null;
 async function getYTMusic(): Promise<YTMusic> {
@@ -110,47 +148,63 @@ export async function getYoutubeMusicAlbumArt(name: string, artist?: string): Pr
   }
 }
 
-function tryYtDlp(videoId: string): string | null {
-  const url = `"https://youtube.com/watch?v=${videoId}"`;
+async function tryYtDlp(videoId: string, signal?: AbortSignal): Promise<string | null> {
+  const bin = await getYtDlpBinary();
+  if (!bin) return null;
+
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
   const cookiesFile = process.env.YT_COOKIES_FILE || "./cookies.txt";
   const hasCookies = existsSync(cookiesFile);
   const hasWarp = process.platform !== "win32";
 
-  const strategies: Array<{ name: string; cmd: string; timeout: number }> = [
-    { name: "yt-dlp default", cmd: `yt-dlp --no-update -f bestaudio -g ${url}`, timeout: 20000 },
+  const strategies: Array<{ name: string; args: string[]; timeout: number }> = [
+    {
+      name: "yt-dlp node",
+      args: ["--no-update", "--js-runtimes", "node", "-f", "bestaudio/best", "-g", url],
+      timeout: 15000,
+    },
+    {
+      name: "yt-dlp android",
+      args: ["--no-update", "--extractor-args", "youtube:player_client=android", "-f", "bestaudio", "-g", url],
+      timeout: 12000,
+    },
   ];
 
   if (hasWarp) {
     strategies.push(
-      { name: "yt-dlp default + WARP", cmd: `yt-dlp --proxy socks5://127.0.0.1:1080 --no-update -f bestaudio -g ${url}`, timeout: 20000 },
-      { name: "yt-dlp tv_downgraded + WARP", cmd: `yt-dlp --proxy socks5://127.0.0.1:1080 --no-update --extractor-args "youtube:player_client=tv_downgraded" -f bestaudio -g ${url}`, timeout: 20000 },
+      {
+        name: "yt-dlp tv_downgraded + WARP",
+        args: ["--proxy", "socks5://127.0.0.1:1080", "--no-update", "--extractor-args", "youtube:player_client=tv_downgraded", "-f", "bestaudio", "-g", url],
+        timeout: 20000,
+      },
     );
   }
 
   if (hasCookies) {
-    strategies.push(
-      { name: "yt-dlp web + cookies", cmd: `yt-dlp --no-update --cookies ${cookiesFile} -f bestaudio -g ${url}`, timeout: 15000 },
-    );
+    strategies.push({
+      name: "yt-dlp web + cookies",
+      args: ["--no-update", "--js-runtimes", "node", "--cookies", cookiesFile, "-f", "bestaudio", "-g", url],
+      timeout: 15000,
+    });
   }
 
-  for (const { name, cmd, timeout } of strategies) {
+  for (const { name, args, timeout } of strategies) {
+    if (signal?.aborted) return null;
     try {
-      console.log(`[ytAudio] tryYtDlp — trying: ${name}`);
-      const result = execSync(cmd, { timeout, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] });
-      const audioUrl = result.trim().split("\n")[0];
+      const { stdout } = await execFileAsync(bin, args, {
+        timeout,
+        encoding: "utf-8",
+        signal,
+      });
+      const audioUrl = stdout.trim().split("\n")[0]?.trim();
       if (audioUrl && audioUrl.startsWith("http")) {
-        console.log(`[ytAudio] tryYtDlp — SUCCESS: ${name}`);
         return audioUrl;
       }
-      console.log(`[ytAudio] tryYtDlp — ${name} returned non-URL: ${audioUrl?.slice(0, 80)}`);
     } catch (err: any) {
-      const stderr = err?.stderr?.toString()?.slice(0, 200) || "";
-      const msg = err?.message?.slice(0, 120) || "unknown";
-      console.error(`[ytAudio] tryYtDlp — ${name} FAILED: ${msg}`);
-      if (stderr) console.error(`[ytAudio] tryYtDlp — ${name} stderr: ${stderr}`);
+      if (err?.name === "AbortError" || signal?.aborted) return null;
+      console.error(`[ytAudio] tryYtDlp — ${name} failed: ${err?.message?.slice(0, 120) || "unknown"}`);
     }
   }
-  console.error(`[ytAudio] tryYtDlp — ALL STRATEGIES FAILED for ${videoId}`);
   return null;
 }
 
@@ -178,60 +232,83 @@ async function tryYtdlCore(videoId: string, signal?: AbortSignal): Promise<strin
 export async function getYouTubeAudioUrl(videoId: string, signal?: AbortSignal, depth = 0): Promise<string | null> {
   if (depth > 2) return null;
 
-  try {
-    const yt = await getYTMusic() as any;
-    const data = await withSignal(yt.constructRequest("player", { videoId }), signal) as any;
-    const actualVideoId = data?.videoDetails?.videoId;
-    if (actualVideoId && actualVideoId !== videoId) {
-      return getYouTubeAudioUrl(actualVideoId, signal, depth + 1);
+  const existing = inFlightAudioUrls.get(videoId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      const yt = await getYTMusic() as any;
+      const data = await withSignal(yt.constructRequest("player", { videoId }), signal) as any;
+      const actualVideoId = data?.videoDetails?.videoId;
+      if (actualVideoId && actualVideoId !== videoId) {
+        return getYouTubeAudioUrl(actualVideoId, signal, depth + 1);
+      }
+      const formats = data?.streamingData?.adaptiveFormats || [];
+      const audio = formats
+        .filter((f: any) => f.mimeType?.startsWith("audio/"))
+        .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+      if (audio?.url) return audio.url;
+    } catch (err: any) {
+      if (err?.name === "AbortError") return null;
     }
-    const formats = data?.streamingData?.adaptiveFormats || [];
-    const audio = formats
-      .filter((f: any) => f.mimeType?.startsWith("audio/"))
-      .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-    return audio?.url || null;
-  } catch (err: any) {
-    if (err?.name === "AbortError") return null;
-    return null;
-  }
+
+    const ytdlpUrl = await tryYtDlp(videoId, signal);
+    if (ytdlpUrl) return ytdlpUrl;
+
+    return tryYtdlCore(videoId, signal);
+  })().finally(() => {
+    inFlightAudioUrls.delete(videoId);
+  });
+
+  inFlightAudioUrls.set(videoId, task);
+  return task;
 }
 
 export async function getYouTubeAudioUrlFull(videoId: string): Promise<string | null> {
-  console.log(`[ytAudio] getYouTubeAudioUrlFull — videoId=${videoId} (download mode)`);
-
-  // ── Strategy 1: ytmusic-api ──
-  try {
-    const yt = await getYTMusic() as any;
-    const data = await yt.constructRequest("player", { videoId }) as any;
-    const actualVideoId = data?.videoDetails?.videoId;
-    if (actualVideoId && actualVideoId !== videoId) {
-      console.log(`[ytAudio] ytmusic-api — redirected to ${actualVideoId}`);
-      return getYouTubeAudioUrlFull(actualVideoId);
-    }
-    const formats = data?.streamingData?.adaptiveFormats || [];
-    const audio = formats
-      .filter((f: any) => f.mimeType?.startsWith("audio/"))
-      .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-    const ytUrl = audio?.url || null;
-    if (ytUrl) {
-      console.log(`[ytAudio] ytmusic-api — SUCCESS`);
-      return ytUrl;
-    }
-    console.log(`[ytAudio] ytmusic-api — no audio URL in response`);
-  } catch (err: any) {
-    console.error(`[ytAudio] ytmusic-api — FAILED: ${err?.message?.slice(0, 120) || "unknown"}`);
-  }
-
-  // ── Strategy 2: ytdl-core-enhanced ──
-  const ytdlUrl = await tryYtdlCore(videoId);
-  if (ytdlUrl) return ytdlUrl;
-
-  // ── Strategy 3+: yt-dlp ──
-  const ytdlpUrl = tryYtDlp(videoId);
-  if (ytdlpUrl) return ytdlpUrl;
-
+  const url = await getYouTubeAudioUrl(videoId);
+  if (url) return url;
   console.error(`[ytAudio] getYouTubeAudioUrlFull — ALL FALLBACKS FAILED for ${videoId}`);
   return null;
+}
+
+export async function downloadYouTubeAudioFile(videoId: string): Promise<string | null> {
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+  mkdirSync(AUDIO_CACHE_DIR, { recursive: true });
+  const targetM4a = path.join(AUDIO_CACHE_DIR, `${videoId}.m4a`);
+  if (existsSync(targetM4a)) return targetM4a;
+
+  const existing = inFlightDownloads.get(videoId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<string | null> => {
+    const bin = await getYtDlpBinary();
+    if (!bin) return null;
+    try {
+      await execFileAsync(
+        bin,
+        [
+          "--no-update",
+          "--js-runtimes",
+          "node",
+          "-f",
+          "bestaudio[ext=m4a]/bestaudio/best",
+          "-o",
+          targetM4a,
+          `https://www.youtube.com/watch?v=${videoId}`,
+        ],
+        { timeout: 60000, encoding: "utf-8" },
+      );
+      return existsSync(targetM4a) ? targetM4a : null;
+    } catch (err: any) {
+      console.error(`[ytAudio] downloadYouTubeAudioFile failed for ${videoId}:`, err?.message?.slice(0, 140));
+      return null;
+    }
+  })().finally(() => {
+    inFlightDownloads.delete(videoId);
+  });
+
+  inFlightDownloads.set(videoId, task);
+  return task;
 }
 
 function withSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {

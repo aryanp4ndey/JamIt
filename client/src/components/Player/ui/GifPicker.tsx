@@ -11,19 +11,19 @@ interface GifPickerProps {
 }
 
 const GIFS = [
-  "/gifs/cat.gif",
-  "/gifs/abc.gif",
-  "/gifs/ed3c6d64f6741606912e58f685634f37.gif",
-  "/gifs/599726fcdc2a4a6b931a3f4c3da51ae6.gif",
-  "/gifs/41bbda4c12c0d1478a57ec0397c39bb5.gif",
-  "/gifs/37539b59856272c928efb5b345a91842.gif",
-  "/gifs/3240b08b8c1d722625dfb9e5d73b7b11.gif",
-  "/gifs/c7edfd413c043088322916ba487e0ed7.gif",
-  "/gifs/237cb5832d9a1da150274b4f8a3540f9.gif",
-  "/gifs/bfd76091c13f6a37af6f995b38bd2961.gif",
-  "/gifs/1ea1005ac143737e66280713de34204a.gif",
-  "/gifs/ad7a6ebe9c7717e5279d84f29171c153.gif",
-  "/gifs/631e2c4b5b07e1d3ab37b6b08a3f6fac.gif",
+  { url: "/gifs/cat.gif", tags: "cat vibe cute meow kitty" },
+  { url: "/gifs/abc.gif", tags: "abc reaction dance vibe" },
+  { url: "/gifs/ed3c6d64f6741606912e58f685634f37.gif", tags: "music party dance chill" },
+  { url: "/gifs/599726fcdc2a4a6b931a3f4c3da51ae6.gif", tags: "happy laugh smile mood" },
+  { url: "/gifs/41bbda4c12c0d1478a57ec0397c39bb5.gif", tags: "hype fire jam energy" },
+  { url: "/gifs/37539b59856272c928efb5b345a91842.gif", tags: "love heart cute wow" },
+  { url: "/gifs/3240b08b8c1d722625dfb9e5d73b7b11.gif", tags: "cool shades swag chill" },
+  { url: "/gifs/c7edfd413c043088322916ba487e0ed7.gif", tags: "grooving rhythm beat dance" },
+  { url: "/gifs/237cb5832d9a1da150274b4f8a3540f9.gif", tags: "shocked omg hype react" },
+  { url: "/gifs/bfd76091c13f6a37af6f995b38bd2961.gif", tags: "sleepy lofi relax night" },
+  { url: "/gifs/1ea1005ac143737e66280713de34204a.gif", tags: "clap cheers celebrate win" },
+  { url: "/gifs/ad7a6ebe9c7717e5279d84f29171c153.gif", tags: "wave hi hello welcome" },
+  { url: "/gifs/631e2c4b5b07e1d3ab37b6b08a3f6fac.gif", tags: "funny meme reaction laugh" },
 ];
 
 export function GifPicker({ isVisible, onClose, onSelect }: GifPickerProps) {
@@ -40,8 +40,9 @@ export function GifPicker({ isVisible, onClose, onSelect }: GifPickerProps) {
     }
   }, [isVisible]);
 
-  const filteredGifs = searchQuery
-    ? GIFS.filter((gif) => gif.toLowerCase().includes(searchQuery.toLowerCase()))
+  const q = searchQuery.trim().toLowerCase();
+  const filteredGifs = q
+    ? GIFS.filter((gif) => gif.tags.includes(q) || gif.url.toLowerCase().includes(q))
     : GIFS;
 
   if (!isVisible) return null;
@@ -81,16 +82,16 @@ export function GifPicker({ isVisible, onClose, onSelect }: GifPickerProps) {
             ) : (
               filteredGifs.map((gif, i) => (
                 <button
-                  key={i}
+                  key={gif.url}
                   onClick={() => {
-                    onSelect(gif);
+                    onSelect(gif.url);
                     onClose();
                   }}
                   className="aspect-square rounded-lg overflow-hidden border border-white/10 hover:border-white/30 transition-all duration-200 hover:scale-105 cursor-pointer bg-white/5"
                 >
                   <img
-                    src={gif}
-                    alt="gif"
+                    src={gif.url}
+                    alt={gif.tags}
                     className="w-full h-full object-cover"
                   />
                 </button>
