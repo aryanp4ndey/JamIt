@@ -115,7 +115,7 @@ app.get("/readyz", async (c) => {
 // ─── Desktop OAuth Redirect ─────────────────────────────────────────────────
 // After Google/Discord auth completes, better-auth sets a session cookie and
 // redirects here. We read the session token from the cookie and redirect to
-// the blu3:// custom protocol so the Electron app can pick up the session.
+// the jamit:// custom protocol if a desktop client is used.
 app.get("/api/auth/desktop-redirect", async (c) => {
   const sessionToken =
     getCookie(c, "better-auth.session_token") ||

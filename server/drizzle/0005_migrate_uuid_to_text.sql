@@ -54,8 +54,8 @@ ALTER TABLE "playlist_tracks" ALTER COLUMN "id" TYPE text USING "id"::text;
 --> statement-breakpoint
 ALTER TABLE "playlist_tracks" ALTER COLUMN "playlist_id" TYPE text USING "playlist_id"::text;
 --> statement-breakpoint
--- Phase 4: Update FK references for the user who exists in both old and new tables
--- (gaheet007@gmail.com: old UUID -> new text ID)
+-- Phase 4: Update FK references for users present in both old and new tables
+-- (old UUID -> new text ID)
 UPDATE "rooms" SET "host_id" = n.id
 FROM "user" n, "users" o
 WHERE o.email = n.email AND "rooms"."host_id" = o.id::text;

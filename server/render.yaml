@@ -1,32 +1,33 @@
 services:
   - type: web
-    name: blu3-server
+    name: jamit-server
     env: node
-    rootDir: blu3-server
-    buildCommand: bun install --frozen-lockfile && bun run build
-    startCommand: bun run start
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
         sync: false
-      - key: JWT_SECRET
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: FRONTEND_URL
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
-      - key: FRONTEND_URL
+      - key: DISCORD_CLIENT_ID
         sync: false
-      - key: BACKEND_URL
-        sync: false
-      - key: CRYPTO_KEY
+      - key: DISCORD_SECRET
         sync: false
       - key: YT_COOKIES
         sync: false
       - key: YT_COOKIES_FILE
         value: ./cookies.json
-      # client needs NEXT_PUBLIC_STREAM_URL set to this server's URL in production
     plan: standard
     autoDeploy: true
-    healthCheckPath: /health  
+    healthCheckPath: /healthz

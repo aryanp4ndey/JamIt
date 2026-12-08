@@ -27,10 +27,10 @@ export default function TermsPage() {
             2. Nature of Service
           </h2>
           <p>
-            JamIt is a non-commercial educational project (originally based on
-            blu3) providing a real-time collaborative music listening experience
-            by interfacing with publicly available third-party APIs. The Service
-            is provided &quot;as-is&quot; for personal and educational use only.
+            Jam It is a non-commercial demonstration project providing a
+            real-time collaborative music listening experience by interfacing
+            with publicly available third-party APIs. The Service is provided
+            &quot;as-is&quot; for personal and educational use only.
           </p>
 
           <h2 className="text-xl font-semibold text-white mt-8">
@@ -106,18 +106,10 @@ export default function TermsPage() {
             terms.
           </p>
 
-          <h2 className="text-xl font-semibold text-white mt-8">10. Attribution</h2>
+          <h2 className="text-xl font-semibold text-white mt-8">10. Contact</h2>
           <p>
-            JamIt is built upon the open-source{" "}
-            <a
-              href="https://github.com/bluwwi/blu3"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-4 text-white/80 hover:text-white transition-all duration-300"
-            >
-              blu3
-            </a>{" "}
-            project by Heet Vavadiya.
+            For questions regarding Jam It, please open an issue in the project
+            repository.
           </p>
 
           <p className="mt-8 text-white/50 text-sm">Last updated: July 2026</p>

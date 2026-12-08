@@ -1,5 +1,4 @@
 <!-- BEGIN:nextjs-agent-rules -->
-USE bun.js For everything
-BUILD_COMMAND: cd blu3-client && bun run build
-TYPE_CHECK: cd blu3-client && npx tsc --noEmit
+BUILD_COMMAND: npm --prefix client run build
+TYPE_CHECK: npm --prefix client run typecheck
 <!-- END:nextjs-agent-rules -->

@@ -1,4 +1,4 @@
-const CACHE = "jamit-mxddp3n1";
+const CACHE = "jamit-mxe847rw";
 
 const PRECACHE_URLS = ["/", "/browse", "/manifest.json"];
 

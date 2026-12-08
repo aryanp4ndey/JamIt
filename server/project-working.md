@@ -1,8 +1,8 @@
-# blu3-server — Audio Resolution Architecture & Deployment
+# Jam It Server — Audio Resolution Architecture & Deployment
 
 ## Overview
 
-blu3-server is a Hono-based collaborative music room backend. Audio playback is **not iframe-based** — we use **yt-dlp** to extract direct audio stream URLs from YouTube, cache them server-side, and proxy the stream to clients. This enables gapless playback, seeking, and real-time sync across room members.
+`server` is a Hono-based collaborative music room backend for **Jam It**. Audio playback supports direct JioSaavn streaming, verified YouTube stream resolution, YouTube IFrame playback fallback, and `yt-dlp` audio caching for downloads.
 
 ---
 
@@ -35,7 +35,7 @@ Client App
     │               │
     │               ├── Strategy A: web client + cookies.txt  (~8-10s on Oracle)
     │               │       └── yt-dlp --no-update --js-runtimes deno
-    │               │                --cookies /root/blu3-server/cookies.txt
+    │               │                --cookies /root/jamit-server/cookies.txt
     │               │                -f bestaudio -g "https://youtube.com/watch?v=VIDEO_ID"
     │               │
     │               └── Strategy B: android client (no cookies)  (~4-6s)
@@ -54,7 +54,7 @@ Client App
         └── Proxies stream to client (206 Partial Content)
 
     Also: WebSocket for real-time sync
-        └── ws://api.blu3.in/ws?token=JWT&room=CODE
+        └── ws://localhost:8000/ws?token=JWT&room=CODE
             ├── playback:play / pause / seek / ended
             ├── queue:add / remove / cycle_current / clear
             ├── chat:send
@@ -126,7 +126,7 @@ The file must start with the Netscape header:
 
 ### Deploy to server:
 ```bash
-scp cookies.txt root@<oracle-ip>:/root/blu3-server/cookies.txt
+scp cookies.txt root@<oracle-ip>:/root/jamit-server/cookies.txt
 ```
 
 **Important**: Cookies expire every few weeks. YouTube rotates them. Re-export and re-upload when you see:
@@ -255,7 +255,7 @@ curl -fsSL https://deno.land/install.sh | sh
 ```
 
 ### Add to PATH in systemd service:
-Edit `/etc/systemd/system/blu3-server.service`:
+Edit `/etc/systemd/system/jamit-server.service`:
 ```ini
 [Service]
 Environment=PATH=/root/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -264,12 +264,12 @@ Environment=PATH=/root/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/b
 Then:
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl restart blu3-server
+sudo systemctl restart jamit-server
 ```
 
 Verify Deno is found:
 ```bash
-sudo systemctl show blu3-server -p Environment
+sudo systemctl show jamit-server -p Environment
 # or check logs for "No supported JavaScript runtime could be found"
 ```
 
@@ -278,23 +278,23 @@ sudo systemctl show blu3-server -p Environment
 ## Systemd Service Setup
 
 ```bash
-# Service file location: /etc/systemd/system/blu3-server.service
-sudo systemctl start blu3-server
-sudo systemctl stop blu3-server
-sudo systemctl restart blu3-server
-sudo systemctl status blu3-server
+# Service file location: /etc/systemd/system/jamit-server.service
+sudo systemctl start jamit-server
+sudo systemctl stop jamit-server
+sudo systemctl restart jamit-server
+sudo systemctl status jamit-server
 ```
 
 Full service file:
 ```ini
 [Unit]
-Description=blu3-server
+Description=jamit-server
 After=network.target
 
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/root/blu3-server
+WorkingDirectory=/root/jamit-server
 ExecStart=/usr/local/bin/bun run start
 Environment=PATH=/root/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Restart=always
@@ -410,7 +410,7 @@ Auth: Session cookie or `?token=` query param
 yt-dlp --no-update --extractor-args "youtube:player_client=android" -f bestaudio -g "https://youtube.com/watch?v=dQw4w9WgXcQ"
 
 # With cookies
-yt-dlp --no-update --js-runtimes deno --cookies /root/blu3-server/cookies.txt -f bestaudio -g "https://youtube.com/watch?v=dQw4w9WgXcQ"
+yt-dlp --no-update --js-runtimes deno --cookies /root/jamit-server/cookies.txt -f bestaudio -g "https://youtube.com/watch?v=dQw4w9WgXcQ"
 
 # Through WARP proxy
 yt-dlp --proxy socks5://127.0.0.1:1080 --no-update --extractor-args "youtube:player_client=android" -f bestaudio -g "https://youtube.com/watch?v=dQw4w9WgXcQ"
@@ -422,7 +422,7 @@ curl --socks5 127.0.0.1:1080 https://www.youtube.com -I
 curl -o /dev/null -w "%{http_code} %{time_total}s" "http://localhost:8000/api/audio/dQw4w9WgXcQ?token=JWT_TOKEN"
 
 # View logs
-sudo journalctl -u blu3-server -f
+sudo journalctl -u jamit-server -f
 
 # View WARP logs
 sudo journalctl -u wireproxy -f
