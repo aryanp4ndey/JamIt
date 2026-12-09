@@ -433,6 +433,7 @@ async function getYouTubeMusicPlaylistTracks(
 
 // GET /api/playlists — Fetch all playlists for current user
 playlistsRoute.get("/", async (c) => {
+  if (c.get("isGuest")) return c.json({ playlists: [] });
   const userId = c.get("userId");
   const cacheKey = `playlists:${userId}`;
   const cached = getCached(cacheKey);
@@ -486,6 +487,7 @@ playlistsRoute.get("/", async (c) => {
 
 // GET /api/playlists/liked/ids — Return array of videoIds in Liked Songs playlist for fast toggles
 playlistsRoute.get("/liked/ids", async (c) => {
+  if (c.get("isGuest")) return c.json({ ids: [] });
   const userId = c.get("userId");
   try {
     let [likedPlaylist] = await db
@@ -519,6 +521,7 @@ playlistsRoute.get("/liked/ids", async (c) => {
 
 // GET /api/playlists/:id — Fetch a single playlist and its tracks
 playlistsRoute.get("/:id", async (c) => {
+  if (c.get("isGuest")) return c.json({ error: "Playlist not found" }, 404);
   const userId = c.get("userId");
   const playlistId = c.req.param("id");
 
@@ -546,6 +549,9 @@ playlistsRoute.get("/:id", async (c) => {
 
 // POST /api/playlists/liked/toggle — Heart / Like button toggle action
 playlistsRoute.post("/liked/toggle", async (c) => {
+  if (c.get("isGuest")) {
+    return c.json({ error: "Guest playlists are stored in your browser" }, 400);
+  }
   const userId = c.get("userId");
   const { videoId, trackName, artistName, image, durationMs } = await c.req.json();
   if (!videoId) return c.json({ error: "videoId is required" }, 400);

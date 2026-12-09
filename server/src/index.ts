@@ -5,7 +5,8 @@ import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { getCookie } from "hono/cookie";
 import { WebSocketServer } from "ws";
-import { auth, getSessionFromRequest } from "./lib/auth.js";
+import { nanoid } from "nanoid";
+import { auth, getSessionFromRequest, getSessionFromToken, signGuestToken } from "./lib/auth.js";
 import { db } from "./db/index.js";
 import * as schema from "./db/schema.js";
 import { eq, sql } from "drizzle-orm";
@@ -128,6 +129,27 @@ app.get("/api/auth/desktop-redirect", async (c) => {
 
   const frontendUrl = (process.env.FRONTEND_URL?.split(",")[0]?.trim()) || "http://localhost:3000";
   return c.redirect(`${frontendUrl}/?error=auth_failed`);
+});
+
+app.post("/api/auth/guest", async (c) => {
+  const ip = c.req.header("x-forwarded-for") ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  const rl = await checkRateLimit(`guest:${ip}`, 30);
+  if (!rl.success) {
+    return c.json({ error: "rate_limited", retryAfter: rl.reset }, 429);
+  }
+
+  let body: { name?: string } = {};
+  try {
+    body = await c.req.json();
+  } catch {}
+
+  const rawName = typeof body.name === "string" ? body.name.trim().slice(0, 32) : "";
+  const defaultSuffix = Math.floor(1000 + Math.random() * 9000);
+  const name = rawName || `Guest ${defaultSuffix}`;
+  const id = `guest_${nanoid(12)}`;
+
+  const guest = await signGuestToken({ id, name });
+  return c.json(guest);
 });
 
 app.on(["GET", "POST"], "/api/auth/*", async (c) => {
@@ -473,19 +495,7 @@ app.get("/api/audio/:videoId", async (c) => {
   if (!session) {
     const token = c.req.query("token");
     if (token) {
-      const [s] = await db
-        .select()
-        .from(schema.sessions)
-        .where(eq(schema.sessions.token, token))
-        .limit(1);
-      if (s && s.expiresAt > new Date()) {
-        const [user] = await db
-          .select()
-          .from(schema.users)
-          .where(eq(schema.users.id, s.userId))
-          .limit(1);
-        if (user) session = { user, session: s };
-      }
+      session = await getSessionFromToken(token);
     }
   }
   if (!session) return c.json({ error: "Unauthorized" }, 401);

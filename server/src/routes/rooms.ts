@@ -5,6 +5,8 @@ import { eq, and, desc } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { getCached, setCache } from "../lib/responseCache.js";
 import { requireAuth, type AuthEnv } from "../lib/requireAuth.js";
+import { createEphemeralRoom, deleteEphemeralRoom, getEphemeralRoom, hasEphemeralRoom, touchEphemeralRoom } from "../lib/ephemeralRooms.js";
+import { getRoomMembers } from "../ws/roomManager.js";
 
 type RoomsEnv = AuthEnv;
 
@@ -14,8 +16,27 @@ const genCode = customAlphabet("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", 6);
 
 roomsRoute.post("/", requireAuth, async (c) => {
   const userId = c.get("userId");
+  const isGuest = c.get("isGuest");
   const { name } = await c.req.json();
   if (!name?.trim()) return c.json({ error: "Room name required" }, 400);
+
+  let code = genCode();
+  while (
+    hasEphemeralRoom(code) ||
+    (await db.select().from(rooms).where(eq(rooms.code, code))).length > 0
+  ) {
+    code = genCode();
+  }
+
+  if (isGuest) {
+    const room = createEphemeralRoom({
+      code,
+      name: name.trim(),
+      hostId: userId,
+      hostName: c.get("userName"),
+    });
+    return c.json({ room });
+  }
 
   const [user] = await db
     .select({ name: users.name })
@@ -23,13 +44,6 @@ roomsRoute.post("/", requireAuth, async (c) => {
     .where(eq(users.id, userId))
     .limit(1);
   if (!user) return c.json({ error: "User not found" }, 404);
-
-  let code = genCode();
-  while (
-    (await db.select().from(rooms).where(eq(rooms.code, code))).length > 0
-  ) {
-    code = genCode();
-  }
 
   const [room] = await db
     .insert(rooms)
@@ -56,6 +70,11 @@ roomsRoute.get("/sitemap", async (c) => {
 roomsRoute.get("/:code/og", async (c) => {
   const code = c.req.param("code").toUpperCase();
 
+  const eph = getEphemeralRoom(code);
+  if (eph) {
+    return c.json({ hostName: eph.hostName, hostImage: "", roomName: eph.name });
+  }
+
   const [room] = await db
     .select({ hostName: rooms.hostName, hostId: rooms.hostId, name: rooms.name })
     .from(rooms)
@@ -79,6 +98,20 @@ roomsRoute.get("/:code/og", async (c) => {
 roomsRoute.get("/:code", requireAuth, async (c) => {
   const code = c.req.param("code").toUpperCase();
 
+  const eph = getEphemeralRoom(code);
+  if (eph) {
+    touchEphemeralRoom(code);
+    const liveMembers = await getRoomMembers(code);
+    return c.json({
+      room: eph,
+      members: liveMembers.map((m) => ({
+        id: m.userId,
+        name: m.name,
+        avatar: m.avatar ?? null,
+      })),
+    });
+  }
+
   const [room] = await db
     .select()
     .from(rooms)
@@ -98,7 +131,14 @@ roomsRoute.get("/:code", requireAuth, async (c) => {
 
 roomsRoute.post("/:code/join", requireAuth, async (c) => {
   const userId = c.get("userId");
+  const isGuest = c.get("isGuest");
   const code = c.req.param("code").toUpperCase();
+
+  const eph = getEphemeralRoom(code);
+  if (eph) {
+    touchEphemeralRoom(code);
+    return c.json({ room: eph, joined: true });
+  }
 
   const [room] = await db
     .select()
@@ -108,14 +148,16 @@ roomsRoute.post("/:code/join", requireAuth, async (c) => {
   if (!room) return c.json({ error: "Room not found" }, 404);
   if (!room.isActive) return c.json({ error: "Room is closed" }, 410);
 
-  const existing = await db
-    .select()
-    .from(roomMembers)
-    .where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, userId)))
-    .limit(1);
+  if (!isGuest) {
+    const existing = await db
+      .select()
+      .from(roomMembers)
+      .where(and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, userId)))
+      .limit(1);
 
-  if (existing.length === 0) {
-    await db.insert(roomMembers).values({ roomId: room.id, userId });
+    if (existing.length === 0) {
+      await db.insert(roomMembers).values({ roomId: room.id, userId });
+    }
   }
 
   return c.json({ room, joined: true });
@@ -124,7 +166,17 @@ roomsRoute.post("/:code/join", requireAuth, async (c) => {
 // DELETE /api/rooms/:code — delete room (host only)
 roomsRoute.delete("/:code", requireAuth, async (c) => {
   const userId = c.get("userId");
+  const userRole = c.get("userRole");
   const code = c.req.param("code").toUpperCase();
+
+  const eph = getEphemeralRoom(code);
+  if (eph) {
+    if (eph.hostId !== userId && userRole !== "admin") {
+      return c.json({ error: "Only host can delete room" }, 403);
+    }
+    deleteEphemeralRoom(code);
+    return c.json({ success: true });
+  }
 
   const [room] = await db
     .select()
@@ -149,7 +201,12 @@ roomsRoute.delete("/:code", requireAuth, async (c) => {
 // POST /api/rooms/:code/leave — leave room (non-host removes membership)
 roomsRoute.post("/:code/leave", requireAuth, async (c) => {
   const userId = c.get("userId");
+  const isGuest = c.get("isGuest");
   const code = c.req.param("code").toUpperCase();
+
+  if (getEphemeralRoom(code)) {
+    return c.json({ success: true });
+  }
 
   const [room] = await db
     .select()
@@ -158,17 +215,20 @@ roomsRoute.post("/:code/leave", requireAuth, async (c) => {
     .limit(1);
   if (!room) return c.json({ error: "Room not found" }, 404);
 
-  await db
-    .delete(roomMembers)
-    .where(
-      and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, userId)),
-    );
+  if (!isGuest) {
+    await db
+      .delete(roomMembers)
+      .where(
+        and(eq(roomMembers.roomId, room.id), eq(roomMembers.userId, userId)),
+      );
+  }
 
   return c.json({ success: true });
 });
 
 // GET /api/rooms/user/mine — all rooms for current user
 roomsRoute.get("/user/mine", requireAuth, async (c) => {
+  if (c.get("isGuest")) return c.json({ rooms: [] });
   const userId = c.get("userId");
   const cacheKey = `rooms:mine:${userId}`;
   const cached = getCached(cacheKey);

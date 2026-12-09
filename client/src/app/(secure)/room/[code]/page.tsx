@@ -29,6 +29,7 @@ import { RoomTopSection } from "@/components/Player/ui/RoomTopSection";
 import { RoomFooter } from "@/components/Player/ui/RoomFooter";
 import { QueueToast } from "@/components/Player/ui/QueueToast";
 import { RoomErrorModal } from "@/components/Player/ui/RoomErrorModal";
+import { getGuestLikedTracks } from "@/lib/guestStorage";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 type RepeatMode = "off" | "all" | "one";
@@ -226,6 +227,32 @@ export default function RoomPage() {
 
   useEffect(() => {
     if (!connected || !joined || !queuePlaylistId) return;
+
+    if (queuePlaylistId === "guest-liked") {
+      const tracks = getGuestLikedTracks();
+      tracks.forEach((t) => {
+        const source = t.source === "jiosaavn" ? "jiosaavn" : "youtube";
+        addToQueue({
+          id: t.id,
+          source,
+          videoId: t.videoId,
+          name: t.trackName,
+          artists: [{ name: t.artistName }],
+          album: { name: "" },
+          image: t.image || "",
+          duration_ms: t.durationMs || 0,
+          explicit: false,
+        });
+      });
+      const coverImage = tracks.find((t) => t.image)?.image || "";
+      setQueueToast({
+        playlistName: "Liked Songs",
+        image: coverImage,
+        trackCount: tracks.length,
+      });
+      router.replace(`/room/${code}`, { scroll: false });
+      return;
+    }
 
     const token = localStorage.getItem("jamit_token");
     if (!token) return;

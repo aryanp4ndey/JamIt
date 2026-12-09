@@ -7,6 +7,7 @@ import { ImportStatus } from "./ImportToast";
 import { Link as LinkIcon, Heart } from "@phosphor-icons/react";
 import { Track } from "@/utils/types";
 import { ArtworkImg } from "@/components/ArtworkImg";
+import { getGuestLikedTracks, isGuestActive } from "@/lib/guestStorage";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -75,6 +76,13 @@ export function PlaylistModal({
   }, [open, onClose]);
 
   async function fetchLikedInfo() {
+    if (isGuestActive()) {
+      const likedTracks = getGuestLikedTracks();
+      setLikedPlaylistId("guest-liked");
+      setLikedCount(likedTracks.length);
+      return;
+    }
+
     const token = localStorage.getItem("jamit_token");
     if (!token) return;
     try {

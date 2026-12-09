@@ -1,5 +1,6 @@
 "use client";
 import { useState, useCallback, useEffect } from "react";
+import { isGuestActive, saveGuestRoom } from "@/lib/guestStorage";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const ROOM_KEY = "jamit_room";
@@ -52,6 +53,7 @@ export function useRoom() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
+        if (isGuestActive() && data.room) saveGuestRoom(data.room);
         setRoom(data.room);
         return data.room as RoomInfo;
       } catch (err: any) {
@@ -80,6 +82,7 @@ export function useRoom() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
+        if (isGuestActive() && data.room) saveGuestRoom(data.room);
         setRoom(data.room);
         return { room: data.room as RoomInfo, error: "" };
       } catch (err: any) {

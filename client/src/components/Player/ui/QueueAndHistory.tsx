@@ -6,6 +6,7 @@ import { Icon } from "@/hooks/useIcon";
 import { Trash2, Plus } from "lucide-react";
 import { PlaylistModal } from "./PlaylistModal";
 import { ImportToast, type ImportStatus } from "./ImportToast";
+import { getGuestLikedTracks } from "@/lib/guestStorage";
 import { EmptyQueue } from "./EmptyQueue";
 import { QueueManageBar } from "./QueueManageBar";
 import { QueueMenu } from "./QueueMenu";
@@ -98,6 +99,27 @@ export function QueueAndHistory({
   });
 
   const handleQueuePlaylist = async (playlistId: string) => {
+    if (playlistId === "guest-liked") {
+      const tracks = getGuestLikedTracks();
+      if (tracks.length > 0) {
+        [...tracks].reverse().forEach((t) => {
+          const source = t.source === "jiosaavn" ? "jiosaavn" : "youtube";
+          addToQueue({
+            id: t.id,
+            source,
+            videoId: t.videoId,
+            name: t.trackName,
+            artists: [{ name: t.artistName }],
+            album: { name: "" },
+            image: t.image || "",
+            duration_ms: t.durationMs || 0,
+            explicit: false,
+          });
+        });
+      }
+      return;
+    }
+
     const token = localStorage.getItem("jamit_token");
     if (!token) return;
     try {

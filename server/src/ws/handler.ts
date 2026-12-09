@@ -1,5 +1,5 @@
 import { getSessionFromRequest } from "../lib/auth.js";
-import { decodeJwt } from "jose";
+import { getEphemeralRoom, touchEphemeralRoom } from "../lib/ephemeralRooms.js";
 import {
   getOrCreateRoom,
   addClient,
@@ -88,15 +88,22 @@ async function handleTrackEnd(roomCode: string) {
     }
   }
 
-  const [roomRow] = await db.select().from(rooms).where(eq(rooms.code, roomCode)).limit(1);
-  if (!roomRow) return;
+  let roomIdForSync: string | null = null;
+  const ephRoom = getEphemeralRoom(roomCode);
+  if (ephRoom) {
+    touchEphemeralRoom(roomCode);
+  } else {
+    const [roomRow] = await db.select().from(rooms).where(eq(rooms.code, roomCode)).limit(1);
+    if (!roomRow) return;
+    roomIdForSync = roomRow.id;
 
-  await pushTrackHistory(roomRow.id, {
-    videoId: tl.videoId,
-    trackName: tl.trackName ?? "",
-    artistName: tl.artistName ?? "",
-    image: tl.image ?? "",
-  }).catch(console.error);
+    await pushTrackHistory(roomRow.id, {
+      videoId: tl.videoId,
+      trackName: tl.trackName ?? "",
+      artistName: tl.artistName ?? "",
+      image: tl.image ?? "",
+    }).catch(console.error);
+  }
 
   pushRecentTrack(roomCode, {
     videoId: tl.videoId,
@@ -177,7 +184,7 @@ async function handleTrackEnd(roomCode: string) {
     queue: await getQueue(roomCode),
     recentTracks: getRecentTracks(roomCode),
   });
-  scheduleQueueSync(roomRow.id, roomCode);
+  if (roomIdForSync) scheduleQueueSync(roomIdForSync, roomCode);
 }
 
 function scheduleTrackEnd(roomCode: string, delayMs: number) {
@@ -294,23 +301,11 @@ export async function handleWS(ws: any, url: URL) {
       );
       if (!session?.user) throw new Error("No session");
       user = session.user;
-    } catch {
-      try {
-        const payload = decodeJwt(token);
-        if (!payload.sub || !payload.email) throw new Error("Invalid JWT payload");
-        user = {
-          id: payload.sub as string,
-          name: (payload.name as string) ?? (payload.email as string),
-          email: payload.email as string,
-          image: (payload.avatar as string) ?? null,
-          role: "user",
-        };
-      } catch (jwtErr) {
-        console.error("WS auth error:", jwtErr);
-        ws.send(JSON.stringify({ type: "error", message: "Invalid token" }));
-        ws.close();
-        return null;
-      }
+    } catch (authErr) {
+      console.error("WS auth error:", authErr);
+      ws.send(JSON.stringify({ type: "error", message: "Invalid token" }));
+      ws.close();
+      return null;
     }
     sessionCache.set(token, { user, expiresAt: Date.now() + 5 * 60 * 1000 });
   }
@@ -325,11 +320,16 @@ export async function handleWS(ws: any, url: URL) {
     ws,
   };
 
-  const [dbRoom] = await db
-    .select()
-    .from(rooms)
-    .where(eq(rooms.code, roomCode))
-    .limit(1);
+  const ephRoom = getEphemeralRoom(roomCode);
+  const dbRoom = ephRoom
+    ? ephRoom
+    : (
+        await db
+          .select()
+          .from(rooms)
+          .where(eq(rooms.code, roomCode))
+          .limit(1)
+      )[0];
 
   if (!dbRoom) {
     ws.send(JSON.stringify({ type: "error", message: "Room not found" }));
@@ -337,15 +337,20 @@ export async function handleWS(ws: any, url: URL) {
     return null;
   }
 
+  const isEphemeral = Boolean(ephRoom);
+  if (isEphemeral) touchEphemeralRoom(roomCode);
+
   const room = getOrCreateRoom(roomCode, dbRoom.hostId);
   await addClient(client);
   console.log(`ws. ${(user.email ?? user.name ?? user.id).split("@")[0]} connected`);
 
-  const queueFromDb = await db
-    .select()
-    .from(roomQueue)
-    .where(eq(roomQueue.roomId, dbRoom.id))
-    .orderBy(asc(roomQueue.position));
+  const queueFromDb = isEphemeral
+    ? []
+    : await db
+        .select()
+        .from(roomQueue)
+        .where(eq(roomQueue.roomId, dbRoom.id))
+        .orderBy(asc(roomQueue.position));
 
   const loadedQueue: QueueTrack[] = queueFromDb.map((item) => ({
     id: item.id,
@@ -452,12 +457,14 @@ export async function handleWS(ws: any, url: URL) {
             : clampTime(msg.currentTime);
 
           if (currentTl?.videoId && currentTl.videoId !== msg.videoId && currentTl.isPlaying) {
-            pushTrackHistory(dbRoom.id, {
-              videoId: currentTl.videoId,
-              trackName: currentTl.trackName ?? "",
-              artistName: currentTl.artistName ?? "",
-              image: currentTl.image ?? "",
-            }).catch(console.error);
+            if (!isEphemeral) {
+              pushTrackHistory(dbRoom.id, {
+                videoId: currentTl.videoId,
+                trackName: currentTl.trackName ?? "",
+                artistName: currentTl.artistName ?? "",
+                image: currentTl.image ?? "",
+              }).catch(console.error);
+            }
 
             pushRecentTrack(roomCode, {
               videoId: currentTl.videoId,
@@ -541,7 +548,8 @@ export async function handleWS(ws: any, url: URL) {
             scheduleTrackEnd(roomCode, remainingMs);
           }
 
-          scheduleQueueSync(dbRoom.id, roomCode);
+          if (!isEphemeral) scheduleQueueSync(dbRoom.id, roomCode);
+          else touchEphemeralRoom(roomCode);
 
           broadcast(roomCode, { type: "room:queue_update", queue: await getQueue(roomCode) });
 
@@ -641,12 +649,14 @@ export async function handleWS(ws: any, url: URL) {
           const currentPlayback = await getPlayback(roomCode);
           if (!currentPlayback?.videoId) return;
 
-          pushTrackHistory(dbRoom.id, {
-            videoId: currentPlayback.videoId,
-            trackName: currentPlayback.trackName ?? "",
-            artistName: currentPlayback.artistName ?? "",
-            image: currentPlayback.image ?? "",
-          }).catch(console.error);
+          if (!isEphemeral) {
+            pushTrackHistory(dbRoom.id, {
+              videoId: currentPlayback.videoId,
+              trackName: currentPlayback.trackName ?? "",
+              artistName: currentPlayback.artistName ?? "",
+              image: currentPlayback.image ?? "",
+            }).catch(console.error);
+          }
 
           pushRecentTrack(roomCode, {
             videoId: currentPlayback.videoId,
@@ -675,7 +685,8 @@ export async function handleWS(ws: any, url: URL) {
             recentTracks: getRecentTracks(roomCode),
           });
 
-          scheduleQueueSync(dbRoom.id, roomCode);
+          if (!isEphemeral) scheduleQueueSync(dbRoom.id, roomCode);
+          else touchEphemeralRoom(roomCode);
           break;
         }
         case "playback:mode": {
@@ -730,28 +741,32 @@ export async function handleWS(ws: any, url: URL) {
           }
           await addToQueue(roomCode, msg.track);
           broadcast(roomCode, { type: "room:queue_update", queue: await getQueue(roomCode) });
-          scheduleQueueSync(dbRoom.id, roomCode);
+          if (!isEphemeral) scheduleQueueSync(dbRoom.id, roomCode);
+          else touchEphemeralRoom(roomCode);
           break;
         }
         case "queue:remove": {
           if (!canControlPlayback(roomCode, room.hostId, user.id, user.role)) return;
           await removeFromQueue(roomCode, msg.trackId);
           broadcast(roomCode, { type: "room:queue_update", queue: await getQueue(roomCode) });
-          scheduleQueueSync(dbRoom.id, roomCode);
+          if (!isEphemeral) scheduleQueueSync(dbRoom.id, roomCode);
+          else touchEphemeralRoom(roomCode);
           break;
         }
         case "queue:cycle_current": {
           if (!canControlPlayback(roomCode, room.hostId, user.id, user.role)) return;
           await moveQueueTrackToEnd(roomCode, msg.trackId);
           broadcast(roomCode, { type: "room:queue_update", queue: await getQueue(roomCode) });
-          scheduleQueueSync(dbRoom.id, roomCode);
+          if (!isEphemeral) scheduleQueueSync(dbRoom.id, roomCode);
+          else touchEphemeralRoom(roomCode);
           break;
         }
         case "queue:clear": {
           if (!canControlPlayback(roomCode, room.hostId, user.id, user.role)) return;
           await clearQueue(roomCode);
           broadcast(roomCode, { type: "room:queue_update", queue: await getQueue(roomCode) });
-          scheduleQueueSync(dbRoom.id, roomCode);
+          if (!isEphemeral) scheduleQueueSync(dbRoom.id, roomCode);
+          else touchEphemeralRoom(roomCode);
           break;
         }
       }
@@ -761,11 +776,13 @@ export async function handleWS(ws: any, url: URL) {
       try {
         const wasHost = room.hostId === user.id;
         removeClient(socketId, roomCode);
-        const timer = syncDebounceTimers.get(dbRoom.id);
-        if (timer) {
-          clearTimeout(timer);
-          syncDebounceTimers.delete(dbRoom.id);
-          syncQueueToDb(dbRoom.id, await getQueue(roomCode)).catch(console.error);
+        if (!isEphemeral) {
+          const timer = syncDebounceTimers.get(dbRoom.id);
+          if (timer) {
+            clearTimeout(timer);
+            syncDebounceTimers.delete(dbRoom.id);
+            syncQueueToDb(dbRoom.id, await getQueue(roomCode)).catch(console.error);
+          }
         }
         broadcast(roomCode, {
           type: "room:member_left",

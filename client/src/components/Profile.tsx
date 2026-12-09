@@ -93,7 +93,19 @@ export function Profile({ size = "sm" }: ProfileProps) {
               <p className="text-white text-lg font-semibold leading-snug">
                 {user.name}
               </p>
-              <p className="text-white/60 text-sm mt-0.5 mb-6">{user.email}</p>
+              <p className="text-white/60 text-sm mt-0.5 mb-6">
+                {user.isGuest ? "Guest • Browser-only session" : user.email}
+              </p>
+
+              {user.isGuest && (
+                <Link
+                  href="/login"
+                  onClick={close}
+                  className="block w-full rounded-lg py-1.5 mb-2 text-white text-[15px] font-semibold transition-all duration-300 bg-[#334EAC] hover:bg-[#3f5ec9]"
+                >
+                  Sign in with Google / Discord
+                </Link>
+              )}
 
               <button
                 onClick={handleLogout}

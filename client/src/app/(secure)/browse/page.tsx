@@ -9,6 +9,12 @@ import { ScrollArea } from "@/components/ui/ScrollArea";
 import { Profile } from "@/components/Profile";
 import JoinCodeInput from "@/components/JoinCodeInput";
 import { ArtworkImg } from "@/components/ArtworkImg";
+import {
+  getGuestRooms,
+  removeGuestRoom,
+  saveGuestRoom,
+  setGuestRoomsList,
+} from "@/lib/guestStorage";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -43,6 +49,37 @@ function useRooms(user: any, authLoading: boolean) {
     }
 
     const token = localStorage.getItem("jamit_token");
+
+    if (user.isGuest) {
+      const savedRooms = getGuestRooms();
+      if (savedRooms.length === 0) {
+        setRooms([]);
+        setLoading(false);
+        return;
+      }
+
+      Promise.all(
+        savedRooms.map(async (r) => {
+          try {
+            const res = await fetch(`${API_URL}/api/rooms/${r.code}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            return data.room ? (data.room as RoomInfo) : null;
+          } catch {
+            return null;
+          }
+        }),
+      )
+        .then((checked) => {
+          const valid = checked.filter((r): r is RoomInfo => Boolean(r));
+          setGuestRoomsList(valid);
+          setRooms(valid);
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
 
     fetch(`${API_URL}/api/rooms/user/mine`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -84,7 +121,10 @@ export default function BrowsePage() {
     })
       .then((r) => r.json())
       .then((data) => {
-        if (data.room) router.replace(`/room/${data.room.code}`);
+        if (data.room) {
+          if (user.isGuest) saveGuestRoom(data.room);
+          router.replace(`/room/${data.room.code}`);
+        }
       })
       .catch(() => {
         autoCreated.current = false;
@@ -113,7 +153,10 @@ export default function BrowsePage() {
         body: JSON.stringify({ name }),
       });
       const data = await res.json();
-      if (data.room) router.push(`/room/${data.room.code}`);
+      if (data.room) {
+        if (user?.isGuest) saveGuestRoom(data.room);
+        router.push(`/room/${data.room.code}`);
+      }
     } finally {
       setCreating(false);
     }
@@ -128,7 +171,10 @@ export default function BrowsePage() {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) removeRoom(room.id);
+      if (res.ok) {
+        if (user?.isGuest) removeGuestRoom(room.id);
+        removeRoom(room.id);
+      }
     } catch (err) {
     }
   };
@@ -142,7 +188,10 @@ export default function BrowsePage() {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) removeRoom(room.id);
+      if (res.ok) {
+        if (user?.isGuest) removeGuestRoom(room.id);
+        removeRoom(room.id);
+      }
     } catch (err) {
     }
   };

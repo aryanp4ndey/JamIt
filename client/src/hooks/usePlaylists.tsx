@@ -2,6 +2,12 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { Track } from "@/utils/types";
+import {
+  AUTH_CHANGE_EVENT,
+  getGuestLikedTracks,
+  isGuestActive,
+  toggleGuestLikedTrack,
+} from "@/lib/guestStorage";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -19,6 +25,12 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refreshLikedIds = useCallback(async () => {
+    if (isGuestActive()) {
+      setLikedTrackIds(new Set(getGuestLikedTracks().map((t) => t.videoId)));
+      setLoading(false);
+      return;
+    }
+
     const token = localStorage.getItem("jamit_token");
     if (!token) {
       setLikedTrackIds(new Set());
@@ -42,6 +54,11 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshLikedIds();
+    const onAuthChange = () => {
+      refreshLikedIds();
+    };
+    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
+    return () => window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
   }, [refreshLikedIds]);
 
   const toggleLike = useCallback(async (track: Track) => {
@@ -49,6 +66,21 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
     if (!token) return;
 
     const videoId = track.videoId;
+    const artistName = track.artists?.map(a => a.name).join(", ") || "Unknown Artist";
+
+    if (isGuestActive()) {
+      const { tracks } = toggleGuestLikedTrack({
+        id: `guest-liked-${videoId}`,
+        videoId,
+        source: track.source || (/^\d+$/.test(videoId) ? "jiosaavn" : "youtube"),
+        trackName: track.name,
+        artistName,
+        image: track.image || "",
+        durationMs: track.duration_ms || 0,
+      });
+      setLikedTrackIds(new Set(tracks.map((t) => t.videoId)));
+      return;
+    }
 
     setLikedTrackIds((prev) => {
       const next = new Set(prev);
@@ -61,7 +93,6 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
     });
 
     try {
-      const artistName = track.artists?.map(a => a.name).join(", ") || "Unknown Artist";
       const res = await fetch(`${API_URL}/api/playlists/liked/toggle`, {
         method: "POST",
         headers: {

@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { UserRound } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { useAuth } from "@/hooks/useAuth";
 
 function GoogleLogo() {
   return (
@@ -36,10 +39,16 @@ function DiscordLogo() {
 
 interface SocialLoginButtonsProps {
   saveCurrentPath?: boolean;
+  defaultRedirect?: string;
 }
 
-export function SocialLoginButtons({ saveCurrentPath = false }: SocialLoginButtonsProps) {
-  const [busyProvider, setBusyProvider] = useState<"google" | "discord" | null>(null);
+export function SocialLoginButtons({
+  saveCurrentPath = false,
+  defaultRedirect = "/browse",
+}: SocialLoginButtonsProps) {
+  const router = useRouter();
+  const { loginAsGuest } = useAuth();
+  const [busyProvider, setBusyProvider] = useState<"google" | "discord" | "guest" | null>(null);
   const [error, setError] = useState("");
 
   const handleLogin = async (provider: "google" | "discord") => {
@@ -69,6 +78,23 @@ export function SocialLoginButtons({ saveCurrentPath = false }: SocialLoginButto
     }
   };
 
+  const handleGuestLogin = async () => {
+    setError("");
+    setBusyProvider("guest");
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const returnUrl = params.get("returnUrl") || sessionStorage.getItem("returnUrl");
+      await loginAsGuest();
+      if (!saveCurrentPath) {
+        if (returnUrl) sessionStorage.removeItem("returnUrl");
+        router.replace(returnUrl || defaultRedirect);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Unable to start guest session.");
+      setBusyProvider(null);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <button
@@ -90,6 +116,19 @@ export function SocialLoginButtons({ saveCurrentPath = false }: SocialLoginButto
         <DiscordLogo />
         {busyProvider === "discord" ? "Connecting to Discord..." : "Continue with Discord"}
       </button>
+
+      <button
+        type="button"
+        disabled={busyProvider !== null}
+        onClick={handleGuestLogin}
+        className="flex items-center justify-center gap-2 w-full rounded-lg py-1.5 text-white text-sm font-semibold transition-all duration-300 cursor-pointer bg-white/15 hover:bg-white/25 border border-white/20 disabled:opacity-60"
+      >
+        <UserRound size={17} />
+        {busyProvider === "guest" ? "Starting guest session..." : "Continue as Guest"}
+      </button>
+      <p className="text-[11px] text-white/45 -mt-1">
+        Guest sessions &amp; likes stay in this browser only.
+      </p>
 
       {error && <p className="text-xs text-red-400 text-left">{error}</p>}
     </div>

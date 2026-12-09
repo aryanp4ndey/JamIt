@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { clearGuestSession, emitAuthChanged } from "@/lib/guestStorage";
 
 interface LocalAuthFormProps {
   defaultRedirect?: string;
 }
 
+const isDev = process.env.NODE_ENV !== "production";
 const DEV_EMAIL = "dev@jamit.local";
 const DEV_PASSWORD = "devpassword123";
 const DEV_NAME = "Local Dev";
@@ -22,9 +24,11 @@ export function LocalAuthForm({ defaultRedirect = "/browse" }: LocalAuthFormProp
   const [busy, setBusy] = useState(false);
 
   const finishAuth = (token?: string | null) => {
+    clearGuestSession();
     if (token) {
       localStorage.setItem("jamit_token", token);
     }
+    emitAuthChanged();
     const returnUrl = sessionStorage.getItem("returnUrl");
     if (returnUrl) {
       sessionStorage.removeItem("returnUrl");
@@ -94,14 +98,16 @@ export function LocalAuthForm({ defaultRedirect = "/browse" }: LocalAuthFormProp
 
   return (
     <div className="mt-4 pt-4 border-t border-white/15 text-left">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={handleQuickDevLogin}
-        className="w-full rounded-lg py-1.5 mb-3 bg-[#334EAC] hover:bg-[#3f5ec9] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
-      >
-        {busy ? "Signing in..." : "Quick Local Dev Login"}
-      </button>
+      {isDev && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleQuickDevLogin}
+          className="w-full rounded-lg py-1.5 mb-3 bg-[#334EAC] hover:bg-[#3f5ec9] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+        >
+          {busy ? "Signing in..." : "Quick Local Dev Login"}
+        </button>
+      )}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-2">
         {mode === "signup" && (
