@@ -37,14 +37,21 @@ async function verifyAuth(c: any) {
 }
 
 const getCorsOrigins = (): string[] => {
-  const defaultOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
-  const originsEnv = process.env.CORS_ORIGINS;
-  if (!originsEnv) return defaultOrigins;
-  const parsed = originsEnv
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-  return [...new Set([...defaultOrigins, ...parsed])];
+  const isProd = process.env.NODE_ENV === "production";
+  const defaultOrigins = isProd ? [] : ["http://localhost:3000", "http://127.0.0.1:3000"];
+  const parseList = (raw?: string) =>
+    (raw ?? "")
+      .split(",")
+      .map((origin) => origin.trim().replace(/\/+$/, ""))
+      .filter(Boolean);
+
+  const combined = [
+    ...defaultOrigins,
+    ...parseList(process.env.FRONTEND_URL),
+    ...parseList(process.env.CORS_ORIGINS),
+  ];
+  if (combined.length === 0) return ["http://localhost:3000", "http://127.0.0.1:3000"];
+  return [...new Set(combined)];
 };
 
 const app = new Hono();

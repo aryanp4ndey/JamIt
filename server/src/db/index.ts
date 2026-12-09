@@ -12,6 +12,9 @@ const isPglite = !dbUrl.startsWith("postgres://") && !dbUrl.startsWith("postgres
 
 function createDb() {
   if (isPglite) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("[db] WARNING: Using local PGlite in production. Set DATABASE_URL to a managed PostgreSQL URL.");
+    }
     const dataDir = dbUrl.replace(/^pglite:\/\//, "") || "./.pglite";
     mkdirSync(dataDir, { recursive: true });
     const client = new PGlite(dataDir);

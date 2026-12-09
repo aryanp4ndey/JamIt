@@ -22,10 +22,9 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:8000",
   secret: authSecret,
   trustedOrigins: [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:8000",
-    ...(process.env.FRONTEND_URL?.split(",").map((s) => s.trim()).filter(Boolean) ?? [])
+    ...(isProd ? [] : ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000"]),
+    ...(process.env.FRONTEND_URL?.split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean) ?? []),
+    ...(process.env.CORS_ORIGINS?.split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean) ?? []),
   ],
   database: drizzleAdapter(db, {
     provider: "pg",
