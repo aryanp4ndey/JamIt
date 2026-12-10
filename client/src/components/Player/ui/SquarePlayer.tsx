@@ -8,7 +8,7 @@ import { Slider } from "@/components/ui/slider";
 import { Profile } from "@/components/Profile";
 import { ArtworkImg } from "@/components/ArtworkImg";
 import { FileArrowDownIcon } from "@phosphor-icons/react";
-import { MicVocal } from "lucide-react";
+import { MicVocal, AudioLines } from "lucide-react";
 import { useLyrics } from "@/hooks/useLyrics";
 import { LyricsView } from "./LyricsView";
 
@@ -102,6 +102,8 @@ interface Props {
   onToggleLike?: () => void;
   hideWaves?: boolean;
   forcePlayIcon?: boolean;
+  crossfadeSec?: number;
+  onCycleCrossfade?: () => void;
 }
 
 export function SquarePlayer({
@@ -123,6 +125,8 @@ export function SquarePlayer({
   onToggleLike,
   hideWaves = false,
   forcePlayIcon = false,
+  crossfadeSec = 0,
+  onCycleCrossfade,
 }: Props) {
   const isPlaying = playerState === "playing";
   const isLoading = playerState === "loading";
@@ -497,7 +501,23 @@ export function SquarePlayer({
             </button>
           )}
         </div>
-        <div className="flex gap-2 items-center text-xs">
+        <div className="flex gap-1.5 items-center text-xs">
+          {onCycleCrossfade && (
+            <button
+              type="button"
+              onClick={onCycleCrossfade}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-full transition-all cursor-pointer ${
+                crossfadeSec > 0
+                  ? "bg-white/20 text-white hover:bg-white/30"
+                  : "bg-white/10 text-white/55 hover:bg-white/20 hover:text-white"
+              }`}
+              aria-label={`Crossfade ${crossfadeSec > 0 ? `${crossfadeSec} seconds` : "off"}`}
+              title={`Crossfade between songs: ${crossfadeSec > 0 ? `${crossfadeSec}s` : "Off"} (click to cycle 3s / 5s / Off)`}
+            >
+              <AudioLines size={13} />
+              <span>{crossfadeSec > 0 ? `${crossfadeSec}s` : "Fade Off"}</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={!hasTrack}

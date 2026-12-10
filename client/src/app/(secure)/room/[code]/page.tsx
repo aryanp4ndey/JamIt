@@ -54,12 +54,32 @@ export default function RoomPage() {
       ? (localStorage.getItem("jamit_token") ?? undefined)
       : undefined;
 
+  const [crossfadeSec, setCrossfadeSec] = useState<0 | 3 | 5>(3);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("jamit_crossfade_sec");
+      if (saved === "0" || saved === "3" || saved === "5") {
+        setCrossfadeSec(Number(saved) as 0 | 3 | 5);
+      }
+    } catch {}
+  }, []);
+  const handleCycleCrossfade = useCallback(() => {
+    setCrossfadeSec((prev) => {
+      const next: 0 | 3 | 5 = prev === 3 ? 5 : prev === 5 ? 0 : 3;
+      try {
+        localStorage.setItem("jamit_crossfade_sec", String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
   const engine = usePlayerEngine({
     token,
     nowPlaying: player.nowPlaying,
     isPlaying: player.playing,
     volume: player.volume,
     isMuted: player.isMuted,
+    crossfadeSec,
     pendingStartTimeRef: player.pendingStartTimeRef,
     onPlay: () => player.handlePlayEvent(),
     onPause: () => player.handlePauseEvent(),
@@ -368,14 +388,25 @@ export default function RoomPage() {
 
       if (player.nowPlaying?.videoId === state.videoId) {
         player.play?.();
-      } else if (!canControlPlayback && listenerMuted) {
-        player.playTrack(track, adjustedSeek, true);
-        if (!player.isMuted) player.toggleMute();
       } else {
-        player.playTrack(track, adjustedSeek, true);
+        if (
+          state.seekTo === 0 &&
+          crossfadeSec > 0 &&
+          engineRef.current.mode === "audio" &&
+          typeof document !== "undefined" &&
+          !document.hidden
+        ) {
+          engineRef.current.armCrossfade();
+        }
+        if (!canControlPlayback && listenerMuted) {
+          player.playTrack(track, adjustedSeek, true);
+          if (!player.isMuted) player.toggleMute();
+        } else {
+          player.playTrack(track, adjustedSeek, true);
+        }
       }
     },
-    [getSyncedTime, player.nowPlaying?.videoId, player.play, player.playTrack, canControlPlayback, listenerMuted],
+    [getSyncedTime, player.nowPlaying?.videoId, player.play, player.playTrack, canControlPlayback, listenerMuted, crossfadeSec],
   );
 
   const handlePause = useCallback(
@@ -618,11 +649,11 @@ export default function RoomPage() {
     if (
       !canControlPlayback ||
       !joined ||
-      player.playerState !== "playing" ||
-      !player.nowPlaying?.duration_ms
+      player.playerState !== "playing"
     )
       return;
     const activeTrack = player.nowPlaying;
+    if (!activeTrack) return;
     const currentQueueTrack = queue[0];
     if (
       !currentQueueTrack ||
@@ -632,18 +663,39 @@ export default function RoomPage() {
       return;
     const intervalId = window.setInterval(() => {
       const ct = engineRef.current.currentTime;
-      const dur = player.nowPlaying?.duration_ms
-        ? player.nowPlaying.duration_ms / 1000
-        : 0;
-      if (dur > 0 && ct >= Math.max(dur - 2, 0)) {
+      const dur =
+        engineRef.current.duration > 0
+          ? engineRef.current.duration
+          : player.nowPlaying?.duration_ms
+            ? player.nowPlaying.duration_ms / 1000
+            : 0;
+      if (dur <= 0) return;
+
+      const hasDifferentNext =
+        playbackMode.repeatMode !== "one" &&
+        (queue.length > 1 || (playbackMode.repeatMode === "all" && queue.length > 1));
+      const canCrossfadeNext =
+        crossfadeSec > 0 &&
+        hasDifferentNext &&
+        engineRef.current.mode === "audio" &&
+        typeof document !== "undefined" &&
+        !document.hidden;
+      const leadSec = canCrossfadeNext ? Math.min(crossfadeSec, Math.max(1, dur - 2)) : 0.8;
+
+      if (ct >= Math.max(dur - leadSec, 0)) {
+        if (canCrossfadeNext) {
+          engineRef.current.armCrossfade();
+        }
         maybeAdvanceQueue();
       }
-    }, 1000);
+    }, 500);
     return () => window.clearInterval(intervalId);
   }, [
     canControlPlayback,
+    crossfadeSec,
     joined,
     maybeAdvanceQueue,
+    playbackMode.repeatMode,
     player.nowPlaying,
     player.playerState,
     queue,
@@ -1246,6 +1298,8 @@ export default function RoomPage() {
                         onSkipForward={
                           canControlPlayback ? handleSkipForward : undefined
                         }
+                        crossfadeSec={crossfadeSec}
+                        onCycleCrossfade={handleCycleCrossfade}
                         forcePlayIcon={listenerMuted && !canControlPlayback}
                       />
                     </aside>
