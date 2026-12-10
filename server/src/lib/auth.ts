@@ -46,11 +46,12 @@ export const auth = betterAuth({
       requireLocalEmailVerified: false,
     },
   },
-  cookies: {
-    sameSite: isProd ? "none" : "lax",
-    secure: isProd,
-    httpOnly: true,
-    prefix: "none",
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: isProd ? "none" : "lax",
+      secure: isProd,
+      httpOnly: true,
+    },
   },
   socialProviders: {
     ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
