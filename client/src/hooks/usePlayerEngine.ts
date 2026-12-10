@@ -75,12 +75,19 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   const resolvedTimestampsRef = useRef(new Map<string, number>());
   const resolvedYoutubeRef = useRef(new Set<string>());
 
+  function buildStreamingUrl(url: string): string {
+    if (url.startsWith("http://") || url.startsWith("https://")) return url;
+    const token = configRef.current.token;
+    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    return `${base}${url}${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+  }
+
   function getActiveAudio(): HTMLAudioElement | null {
-    return activeAudioRef.current === "a" ? audioRef.current : audio2Ref.current;
+    return audioRef.current;
   }
 
   function getInactiveAudio(): HTMLAudioElement | null {
-    return activeAudioRef.current === "a" ? audio2Ref.current : audioRef.current;
+    return audio2Ref.current;
   }
 
   const startYTRef = useRef<(videoId: string, startTime: number) => void>(() => {});
@@ -301,7 +308,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     }, YT_POLL_MS);
   }, []);
 
-  // ── Start audio playback (dual-element overlap, instant swap if preloaded) ──
+  // ── Start audio playback (reuse single unlocked element for background reliability) ──
   const startAudio = useCallback((url: string, startTime: number) => {
     cleanupCurrentAudio();
 
@@ -310,35 +317,12 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     setMode("audio");
     lastModeRef.current = "audio";
 
-    const token = configRef.current.token;
-    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    const streamingUrl = `${base}${url}${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+    const streamingUrl = buildStreamingUrl(url);
+    activeAudioRef.current = "a";
 
-    // Check if inactive element already has this URL buffered (Layer 2: preload)
-    const inactive = getInactiveAudio();
-    const localStopCount = stopCountRef.current;
-    if (inactive && inactive.src === streamingUrl && (inactive.readyState ?? 0) >= 3 && localStopCount === stopCountRef.current) {
-      const old = getActiveAudio();
-      if (old) { old.pause(); old.src = ""; old.load(); }
-      activeAudioRef.current = activeAudioRef.current === "a" ? "b" : "a";
-      const target = getActiveAudio();
-      if (target) {
-        target.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
-        if (startTime > 0 && Math.abs(target.currentTime - startTime) > 0.5) target.currentTime = startTime;
-        if (configRef.current.isPlaying) {
-          safePlay(target)?.then(() => startAudioProgress(lastVideoIdRef.current ?? ""));
-        } else {
-          startAudioProgress(lastVideoIdRef.current ?? "");
-        }
-      }
-      return;
-    }
-
-    // Swap immediately so old element's onended is ignored by A/B guard
-    activeAudioRef.current = activeAudioRef.current === "a" ? "b" : "a";
-
-    const target = getActiveAudio();
+    const target = audioRef.current;
     if (!target) { return; }
+    target.preload = "auto";
     target.src = streamingUrl;
     target.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
 
@@ -346,10 +330,6 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       target.removeEventListener("loadedmetadata", onLoaded);
       if (startTime > 0 && Math.abs(target.currentTime - startTime) > 0.5) {
         target.currentTime = startTime;
-      }
-      const old = getInactiveAudio();
-      if (old && old !== target) {
-        old.pause();
       }
     };
     target.addEventListener("loadedmetadata", onLoaded);
@@ -493,20 +473,30 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   }, [startYTProgress, startAudio]);
   startYTRef.current = startYT;
 
-  // ── Stop current audio immediately (Layer 1: instant skip) ──
-  const stopCurrentImmediately = useCallback(() => {
+  // ── Stop current audio immediately (keep element activation + preloaded buffer intact) ──
+  const stopCurrentImmediately = useCallback((clearCompletely = false) => {
     resolveAbortRef.current?.abort();
     resolveAbortRef.current = new AbortController();
     prefetchAbortRef.current?.abort();
     prefetchAbortRef.current = new AbortController();
     stopCountRef.current++;
 
-    const a1 = audioRef.current;
-    const a2 = audio2Ref.current;
     const active = getActiveAudio();
-    if (active) { active.pause(); active.src = ""; active.load(); }
-    if (a1 && a1 !== active) { a1.pause(); a1.src = ""; a1.load(); }
-    if (a2 && a2 !== active) { a2.pause(); a2.src = ""; a2.load(); }
+    if (active) {
+      active.pause();
+      if (clearCompletely) {
+        active.src = "";
+        active.load();
+      }
+    }
+    if (clearCompletely) {
+      const inactive = getInactiveAudio();
+      if (inactive) {
+        inactive.pause();
+        inactive.src = "";
+        inactive.load();
+      }
+    }
 
     if (playerRef.current) { try { playerRef.current.stopVideo?.(); } catch {} }
     if (progressIntRef.current) { clearInterval(progressIntRef.current); progressIntRef.current = null; }
@@ -520,7 +510,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     const videoId = track?.videoId ?? null;
 
     if (!videoId) {
-      stopCurrentImmediately();
+      stopCurrentImmediately(true);
       setMode("idle");
       lastVideoIdRef.current = null;
       return;
@@ -717,15 +707,17 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     resolvedTimestampsRef.current.set(videoId, Date.now());
   }, []);
 
-  // ── Preload audio into inactive element (Layer 2: look-ahead) ──
+  // ── Preload audio into inactive element (warms browser cache with full URL + token) ──
   const preloadAudioData = useCallback((url: string) => {
     const inactive = getInactiveAudio();
     if (!inactive) return;
-    if (inactive.src === url) return;
+    const fullUrl = buildStreamingUrl(url);
+    if (inactive.src === fullUrl) return;
     inactive.preload = "auto";
-    inactive.src = url;
-    inactive.load();
+    inactive.muted = true;
     inactive.volume = 0;
+    inactive.src = fullUrl;
+    inactive.load();
   }, []);
 
   // ── Prefetch next track (resolve + preload into inactive element) ──

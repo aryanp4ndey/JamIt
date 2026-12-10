@@ -81,11 +81,40 @@ async function handleTrackEnd(roomCode: string) {
   // early if the user paused between scheduling and now.
   if (tl.durationMs > 0) {
     const elapsedMs = effectiveElapsedMs(tl, serverNow);
-    const remainingMs = Math.max(1000, tl.durationMs - elapsedMs);
-    if (remainingMs < 86400000) {
+    const remainingMs = tl.durationMs - elapsedMs;
+    if (remainingMs > 500 && remainingMs < 86400000) {
       scheduleTrackEnd(roomCode, remainingMs);
       return;
     }
+  }
+
+  const { repeatMode, shuffle } = await getPlaybackMode(roomCode);
+
+  if (repeatMode === "one") {
+    await setPlayback(roomCode, {
+      isPlaying: true,
+      currentTime: 0,
+      startedAt: serverNow,
+      pausedDurationMs: 0,
+      updatedAt: serverNow,
+    });
+    const durMs = tl.durationMs > 0 ? tl.durationMs : 4 * 60 * 1000;
+    scheduleTrackEnd(roomCode, durMs);
+    broadcast(roomCode, {
+      type: "play",
+      videoId: tl.videoId,
+      source: tl.source ?? "youtube",
+      seekTo: 0,
+      serverTime: serverNow,
+      anchorServerTime: serverNow,
+      id: `room-${tl.videoId}`,
+      trackName: tl.trackName ?? "",
+      artistName: tl.artistName ?? "",
+      image: tl.image ?? "",
+      duration_ms: durMs,
+      recentTracks: getRecentTracks(roomCode),
+    });
+    return;
   }
 
   let roomIdForSync: string | null = null;
@@ -116,24 +145,36 @@ async function handleTrackEnd(roomCode: string) {
 
   const q = await getQueue(roomCode);
   const endedTrack = q.find((t) => t.videoId === tl.videoId || t.id === tl.videoId);
-  if (endedTrack) {
-    await moveQueueTrackToEnd(roomCode, endedTrack.id);
-  } else if (tl.videoId) {
-    const newQTrack: QueueTrack = {
-      id: `room-${tl.videoId}`,
-      source: tl.source ?? "youtube",
-      videoId: tl.videoId,
-      name: tl.trackName ?? "",
-      artists: tl.artistName ? [{ name: tl.artistName }] : [],
-      image: tl.image ?? "",
-      duration_ms: tl.durationMs,
-    };
-    await addToQueue(roomCode, newQTrack);
-    await moveQueueTrackToEnd(roomCode, newQTrack.id);
+  if (repeatMode === "all") {
+    if (endedTrack) {
+      await moveQueueTrackToEnd(roomCode, endedTrack.id);
+    } else if (tl.videoId) {
+      const newQTrack: QueueTrack = {
+        id: `room-${tl.videoId}`,
+        source: tl.source ?? "youtube",
+        videoId: tl.videoId,
+        name: tl.trackName ?? "",
+        artists: tl.artistName ? [{ name: tl.artistName }] : [],
+        image: tl.image ?? "",
+        duration_ms: tl.durationMs,
+      };
+      await addToQueue(roomCode, newQTrack);
+      await moveQueueTrackToEnd(roomCode, newQTrack.id);
+    }
+  } else if (endedTrack) {
+    await removeFromQueue(roomCode, endedTrack.id);
   }
 
   const freshQ = await getQueue(roomCode);
-  const nextTrack = freshQ.length > 0 ? freshQ[0] : null;
+  let nextTrack: QueueTrack | null = null;
+  if (freshQ.length > 0) {
+    nextTrack = shuffle
+      ? freshQ[Math.floor(Math.random() * freshQ.length)]
+      : freshQ[0];
+    if (nextTrack && freshQ[0]?.id !== nextTrack.id) {
+      await insertQueueTop(roomCode, nextTrack);
+    }
+  }
   if (nextTrack && nextTrack.videoId) {
     await setPlayback(roomCode, {
       videoId: nextTrack.videoId,
@@ -176,7 +217,14 @@ async function handleTrackEnd(roomCode: string) {
     const nextNextTrack = allQ.length > 2 ? allQ[2] ?? allQ[1] : null;
     preResolveTrack(roomCode, nextNextTrack);
   } else {
-    await setPlayback(roomCode, { isPlaying: false, updatedAt: serverNow });
+    const endPosSec = tl.durationMs > 0 ? tl.durationMs / 1000 : 0;
+    await setPlayback(roomCode, { isPlaying: false, currentTime: endPosSec, updatedAt: serverNow });
+    broadcast(roomCode, {
+      type: "pause",
+      serverTime: serverNow,
+      anchorServerTime: serverNow,
+      positionSec: endPosSec,
+    });
   }
 
   broadcast(roomCode, {
@@ -456,7 +504,7 @@ export async function handleWS(ws: any, url: URL) {
             ? currentTl!.currentTime
             : clampTime(msg.currentTime);
 
-          if (currentTl?.videoId && currentTl.videoId !== msg.videoId && currentTl.isPlaying) {
+          if (currentTl?.videoId && currentTl.videoId !== msg.videoId) {
             if (!isEphemeral) {
               pushTrackHistory(dbRoom.id, {
                 videoId: currentTl.videoId,
@@ -475,10 +523,17 @@ export async function handleWS(ws: any, url: URL) {
               playedAt: serverNow,
             });
 
+            const { repeatMode } = await getPlaybackMode(roomCode);
             const oldTrack = (await getQueue(roomCode)).find(
               (t) => t.videoId === currentTl.videoId || t.id === currentTl.videoId,
             );
-            if (oldTrack) await moveQueueTrackToEnd(roomCode, oldTrack.id);
+            if (oldTrack) {
+              if (repeatMode === "all") {
+                await moveQueueTrackToEnd(roomCode, oldTrack.id);
+              } else {
+                await removeFromQueue(roomCode, oldTrack.id);
+              }
+            }
           }
 
           const isNewTrack = !currentTl?.videoId || currentTl.videoId !== msg.videoId;
@@ -543,8 +598,8 @@ export async function handleWS(ws: any, url: URL) {
           let durMs = msg.duration_ms ?? 0;
           if (durMs <= 0) durMs = currentTl?.durationMs ?? 0;
           if (durMs <= 0) durMs = 4 * 60 * 1000;
-          const remainingMs = Math.max(1000, durMs - seekTo * 1000);
-          if (remainingMs < 86400000) {
+          const remainingMs = durMs - seekTo * 1000;
+          if (remainingMs > 500 && remainingMs < 86400000) {
             scheduleTrackEnd(roomCode, remainingMs);
           }
 
@@ -667,11 +722,18 @@ export async function handleWS(ws: any, url: URL) {
             playedAt: serverNow,
           });
 
+          const { repeatMode } = await getPlaybackMode(roomCode);
           const q = await getQueue(roomCode);
           const endedTrack = q.find(
             (t) => t.videoId === currentPlayback.videoId || t.id === currentPlayback.videoId,
           );
-          if (endedTrack) await moveQueueTrackToEnd(roomCode, endedTrack.id);
+          if (endedTrack) {
+            if (repeatMode === "all") {
+              await moveQueueTrackToEnd(roomCode, endedTrack.id);
+            } else if (repeatMode === "off") {
+              await removeFromQueue(roomCode, endedTrack.id);
+            }
+          }
 
           await setPlayback(roomCode, {
             isPlaying: false,

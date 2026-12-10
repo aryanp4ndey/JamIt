@@ -458,10 +458,6 @@ export default function RoomPage() {
     }
     queueAdvanceLockRef.current = activeKey;
 
-    sendTrackEnded(
-      activeTrack.duration_ms ? activeTrack.duration_ms / 1000 : 0,
-    );
-
     const isCurrentQueueTrack =
       currentQueueTrack.videoId === activeTrack.videoId ||
       currentQueueTrack.id === activeTrack.id;
@@ -506,10 +502,12 @@ export default function RoomPage() {
             ? currentQueueTrack
             : null;
 
-      if (nextTrack && nextTrack.id !== currentQueueTrack.id) {
-        cycleQueueCurrent(currentQueueTrack.id);
-      } else if (!nextTrack && queue.length === 1) {
-        cycleQueueCurrent(currentQueueTrack.id);
+      if (playbackMode.repeatMode === "all") {
+        if ((nextTrack && nextTrack.id !== currentQueueTrack.id) || (!nextTrack && queue.length === 1)) {
+          cycleQueueCurrent(currentQueueTrack.id);
+        }
+      } else {
+        removeFromQueue(currentQueueTrack.id);
       }
 
       if (nextTrack) {
@@ -538,8 +536,12 @@ export default function RoomPage() {
           currentTime: 0,
           duration_ms: nextTrack.duration_ms,
         });
+      } else {
+        sendTrackEnded(activeTrack.duration_ms ? activeTrack.duration_ms / 1000 : 0);
+        p.pause?.();
       }
     } else {
+      sendTrackEnded(activeTrack.duration_ms ? activeTrack.duration_ms / 1000 : 0);
       p.playTrack(
         {
           id: currentQueueTrack.id,
@@ -651,13 +653,19 @@ export default function RoomPage() {
     (track: Track) => {
       if (!canControlPlayback || !track.videoId) return;
       const oldFirst = queue[0];
+      const keepPlayed = playbackMode.repeatMode === "all";
       setQueue((prev) => {
         const filtered = prev.filter(
-          (t) => t.id !== track.id || t.videoId !== track.videoId,
+          (t) =>
+            (t.id !== track.id || t.videoId !== track.videoId) &&
+            (keepPlayed || !oldFirst || t.id !== oldFirst.id),
         );
         return [track, ...filtered];
       });
-      if (oldFirst && oldFirst.id !== track.id) cycleQueueCurrent(oldFirst.id);
+      if (oldFirst && oldFirst.id !== track.id) {
+        if (keepPlayed) cycleQueueCurrent(oldFirst.id);
+        else removeFromQueue(oldFirst.id);
+      }
       player.playTrack(track, 0, true);
       sendPlay({
         id: track.id,
@@ -670,7 +678,7 @@ export default function RoomPage() {
         duration_ms: track.duration_ms,
       });
     },
-    [canControlPlayback, player.playTrack, sendPlay, cycleQueueCurrent, queue],
+    [canControlPlayback, playbackMode.repeatMode, player.playTrack, sendPlay, cycleQueueCurrent, removeFromQueue, queue, setQueue],
   );
 
   const handleSeekAction = useCallback(
@@ -761,7 +769,6 @@ export default function RoomPage() {
     );
     if (currentIdx === -1) return;
     const currentTrack = queue[currentIdx];
-    if (currentTrack) cycleQueueCurrent(currentTrack.id);
     const upcomingTracks = queue.slice(currentIdx + 1);
     const nextTrack =
       upcomingTracks.length > 0
@@ -771,7 +778,18 @@ export default function RoomPage() {
         : playbackMode.repeatMode === "all"
           ? queue[0]
           : null;
-    if (!nextTrack) return;
+
+    if (currentTrack) {
+      if (playbackMode.repeatMode === "all") cycleQueueCurrent(currentTrack.id);
+      else removeFromQueue(currentTrack.id);
+    }
+
+    if (!nextTrack) {
+      sendTrackEnded(engineRef.current.currentTime);
+      player.pause?.();
+      return;
+    }
+
     player.playTrack(nextTrack, 0, true);
     sendPlay({
       id: nextTrack.id,
@@ -788,10 +806,12 @@ export default function RoomPage() {
     joined,
     playbackMode.repeatMode,
     playbackMode.shuffle,
-    player.nowPlaying,
+    player,
     queue,
     sendPlay,
+    sendTrackEnded,
     cycleQueueCurrent,
+    removeFromQueue,
   ]);
 
   const handleVolumeWrapped = useCallback(
@@ -830,30 +850,42 @@ export default function RoomPage() {
         : playbackMode.repeatMode === "all"
           ? queue.length - 1
           : -1;
-    if (prevIdx < 0 || !queue[prevIdx]) {
-      if (!currentTrack?.videoId) return;
-      engineRef.current.seekTo(0);
-      sendSeek(0);
+    if (prevIdx >= 0 && queue[prevIdx] && queue[prevIdx].videoId !== currentTrack?.videoId) {
+      const prevTrack = queue[prevIdx];
+      player.playTrack(prevTrack, 0, true);
+      sendPlay({
+        id: prevTrack.id,
+        source: prevTrack.source ?? "youtube",
+        videoId: prevTrack.videoId,
+        trackName: prevTrack.name,
+        artistName: prevTrack.artists?.[0]?.name ?? "",
+        image: prevTrack.image ?? "",
+        currentTime: 0,
+        duration_ms: prevTrack.duration_ms,
+      });
       return;
     }
-    const prevTrack = queue[prevIdx];
-    player.playTrack(prevTrack, 0, true);
-    sendPlay({
-      id: prevTrack.id,
-      source: prevTrack.source ?? "youtube",
-      videoId: prevTrack.videoId,
-      trackName: prevTrack.name,
-      artistName: prevTrack.artists?.[0]?.name ?? "",
-      image: prevTrack.image ?? "",
-      currentTime: 0,
-      duration_ms: prevTrack.duration_ms,
-    });
+
+    const recentMatch = recentTracks.find(
+      (r) => r.videoId && r.videoId !== currentTrack?.videoId,
+    );
+    const recentPrev = asTrackFromRecent(recentMatch);
+    if (recentPrev) {
+      handleAdminPlayTrack(recentPrev);
+      return;
+    }
+
+    if (!currentTrack?.videoId) return;
+    engineRef.current.seekTo(0);
+    sendSeek(0);
   }, [
     canControlPlayback,
     joined,
     player.nowPlaying,
     queue,
+    recentTracks,
     playbackMode.repeatMode,
+    handleAdminPlayTrack,
     sendSeek,
     sendPlay,
   ]);
@@ -898,11 +930,7 @@ export default function RoomPage() {
   const handleCycleRepeat = useCallback(() => {
     if (!canControlPlayback) return;
     const nextRepeatMode: RepeatMode =
-      playbackMode.repeatMode === "off"
-        ? "all"
-        : playbackMode.repeatMode === "all"
-          ? "one"
-          : "off";
+      playbackMode.repeatMode === "all" ? "off" : "all";
     sendPlaybackMode({ repeatMode: nextRepeatMode });
   }, [canControlPlayback, playbackMode.repeatMode, sendPlaybackMode]);
 

@@ -237,7 +237,10 @@ export function isHostInRoom(code: string): boolean {
   return legacyManager.isHostInRoom(code);
 }
 
-export async function setPlayback(code: string, state: Partial<PlaybackState> & { updatedAt?: number }) {
+export async function setPlayback(
+  code: string,
+  state: Partial<PlaybackState> & Partial<PlaybackMode> & { updatedAt?: number },
+) {
   const tl = await legacyManager.getTimeline(code);
   const next: Partial<TimelineState> = {};
   if (state.videoId !== undefined) next.videoId = state.videoId;
@@ -251,6 +254,8 @@ export async function setPlayback(code: string, state: Partial<PlaybackState> & 
   if (state.startedAt !== undefined) next.startedAt = state.startedAt;
   if (state.pausedDurationMs !== undefined) next.pausedDurationMs = state.pausedDurationMs;
   if (state.durationMs !== undefined) next.durationMs = state.durationMs;
+  if (state.shuffle !== undefined) next.shuffle = state.shuffle;
+  if (state.repeatMode !== undefined) next.repeatMode = state.repeatMode;
   if (next.isPlaying !== undefined || next.positionSec !== undefined || next.anchorServerTime !== undefined) {
     next.anchorServerTime = state.updatedAt ?? Date.now();
   }

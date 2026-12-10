@@ -3,7 +3,7 @@ import { useMemo, useState, useRef, useEffect } from "react";
 import { Track } from "@/utils/types";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { Icon } from "@/hooks/useIcon";
-import { Trash2, Plus } from "lucide-react";
+import { Trash2, Plus, Repeat } from "lucide-react";
 import { PlaylistModal } from "./PlaylistModal";
 import { ImportToast, type ImportStatus } from "./ImportToast";
 import { getGuestLikedTracks } from "@/lib/guestStorage";
@@ -64,18 +64,12 @@ export function QueueAndHistory({
 }: Props) {
   const { likedTrackIds, toggleLike } = usePlaylists();
 
-  const showRecent = useMemo(() => {
-    if (queue.length > 0 || recentTracks.length === 0) return false;
-    const newestPlayedAt = Math.max(...recentTracks.map((t) => t.playedAt));
-    return Date.now() - newestPlayedAt > 1800000;
-  }, [queue.length, recentTracks]);
-
   const recentToShow = useMemo(() => {
-    if (!showRecent) return [];
     const filtered = recentTracks.filter((t) => t.videoId !== activeVideoId);
-    return filtered.slice(0, 10);
-  }, [showRecent, recentTracks, activeVideoId]);
+    return filtered.slice(0, 15);
+  }, [recentTracks, activeVideoId]);
 
+  const [activeTab, setActiveTab] = useState<"queue" | "recent">("queue");
   const [manageMode, setManageMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showMenu, setShowMenu] = useState(false);
@@ -186,21 +180,43 @@ export function QueueAndHistory({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 py-1 ">
-      <div className="flex items-center gap-2 px-2">
-        <span className="text-lg text-white">
-          Queue {"("}
-          {queue.length}
-          {")"}
-        </span>
+      <div className="flex items-center gap-1.5 px-2">
+        <div className="flex items-center gap-1 bg-white/10 rounded-lg p-0.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab("queue")}
+            className={`px-2.5 py-1 rounded-md text-xs sm:text-sm font-medium transition-all cursor-pointer ${
+              activeTab === "queue"
+                ? "bg-white text-black"
+                : "text-white/75 hover:text-white"
+            }`}
+          >
+            Queue ({queue.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("recent");
+              setManageMode(false);
+            }}
+            className={`px-2.5 py-1 rounded-md text-xs sm:text-sm font-medium transition-all cursor-pointer ${
+              activeTab === "recent"
+                ? "bg-white text-black"
+                : "text-white/75 hover:text-white"
+            }`}
+          >
+            Recent{recentToShow.length > 0 ? ` (${recentToShow.length})` : ""}
+          </button>
+        </div>
 
         <div className="ml-auto relative flex gap-1 items-center">
           <button
             onClick={() => onSearchClick?.()}
-            className="flex h-9 w-fit px-5 gap-1 text-sm items-center justify-center rounded-lg bg-white/30 backdrop-blur-md text-white hover:bg-white/40 font-normal cursor-pointer transition-all"
+            className="flex h-9 w-fit px-3.5 gap-1 text-sm items-center justify-center rounded-lg bg-white/30 backdrop-blur-md text-white hover:bg-white/40 font-normal cursor-pointer transition-all"
             title="Search songs"
           >
-            <Icon name="search" size={20} className="-ml-1 text-current" />{" "}
-            {"Search"}
+            <Icon name="search" size={18} className="-ml-0.5 text-current" />{" "}
+            <span className="hidden sm:inline">Search</span>
           </button>
 
           <button
@@ -208,10 +224,31 @@ export function QueueAndHistory({
             className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/30 backdrop-blur-md text-white hover:bg-white/40 cursor-pointer transition-all"
             title="Add playlist to queue"
           >
-            <Plus size={20} />
+            <Plus size={19} />
           </button>
 
-          {canControlPlayback && (
+          <button
+            type="button"
+            onClick={() => canControlPlayback && onCycleRepeat?.()}
+            disabled={!canControlPlayback}
+            className={`flex h-9 w-9 items-center justify-center rounded-lg backdrop-blur-md transition-all ${
+              repeatMode === "all"
+                ? "bg-white text-black shadow-sm"
+                : "bg-white/30 text-white hover:bg-white/40"
+            } ${canControlPlayback ? "cursor-pointer" : "opacity-50 cursor-default"}`}
+            aria-label={
+              repeatMode === "all" ? "Repeat queue enabled" : "Repeat queue disabled"
+            }
+            title={
+              repeatMode === "all"
+                ? "Repeat queue: ON (looping played songs)"
+                : "Repeat queue: OFF (remove played/skipped songs)"
+            }
+          >
+            <Repeat size={17} />
+          </button>
+
+          {canControlPlayback && activeTab === "queue" && (
             <button
               onClick={() => {
                 setManageMode(!manageMode);
@@ -227,26 +264,15 @@ export function QueueAndHistory({
               }
             >
               <Trash2
-                size={20}
+                size={18}
                 className={manageMode ? "text-white" : "text-current"}
               />
             </button>
           )}
-
-          {/*<QueueMenu
-            showMenu={showMenu}
-            shuffleEnabled={shuffleEnabled}
-            repeatMode={repeatMode}
-            onToggleShuffle={onToggleShuffle}
-            onCycleRepeat={onCycleRepeat}
-            onToggle={() => setShowMenu(!showMenu)}
-            onClose={() => setShowMenu(false)}
-            menuRef={menuRef}
-          />*/}
         </div>
       </div>
 
-      {manageMode && queue.length > 0 && (
+      {manageMode && activeTab === "queue" && queue.length > 0 && (
         <QueueManageBar
           queue={queue}
           selectedIds={selectedIds}
@@ -256,7 +282,7 @@ export function QueueAndHistory({
       )}
 
       <section className="flex min-h-0 flex-1 flex-col">
-        {queue.length > 0 ? (
+        {activeTab === "queue" && queue.length > 0 ? (
           <>
             <div className="flex-1 space-y-1 pr-1 overflow-y-auto">
               {[...queue]
@@ -285,7 +311,7 @@ export function QueueAndHistory({
                 })}
             </div>
           </>
-        ) : showRecent && recentToShow.length > 0 ? (
+        ) : (activeTab === "recent" || queue.length === 0) && recentToShow.length > 0 ? (
           <div className="flex flex-col min-h-0 flex-1">
             <div className="px-2.5 pb-2 text-[10px] uppercase tracking-wider text-white/40 font-semibold">
               Previously played
@@ -322,6 +348,10 @@ export function QueueAndHistory({
                 );
               })}
             </div>
+          </div>
+        ) : activeTab === "recent" ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-6 text-white/45 text-xs">
+            No previously played tracks yet.
           </div>
         ) : (
           <EmptyQueue userName={userName} onSearchClick={onSearchClick} />
