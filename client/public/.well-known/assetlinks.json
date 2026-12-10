@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.jamm_it.twa",
+      "sha256_cert_fingerprints": [
+        "E7:D8:C3:56:DC:A8:82:EB:67:2C:B4:24:FB:FC:D7:FE:B2:F1:E9:5D:0B:A0:B8:C2:38:10:D9:66:6A:52:AB:02"
+      ]
+    }
+  }
+]

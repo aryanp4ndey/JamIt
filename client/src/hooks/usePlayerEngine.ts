@@ -97,7 +97,6 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     const makeAudio = () => {
       const el = new Audio();
       el.preload = "auto";
-      el.crossOrigin = "anonymous";
       el.style.display = "none";
       document.body.appendChild(el);
 

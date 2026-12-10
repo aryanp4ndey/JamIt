@@ -113,7 +113,7 @@ export function usePlayerState(): UsePlayerStateReturn {
         artist: nowPlaying.artists?.[0]?.name || "Unknown",
         album: nowPlaying.album?.name || "",
         artwork: nowPlaying.image
-          ? [{ src: nowPlaying.image, sizes: "512x512", type: "image/png" }]
+          ? [{ src: nowPlaying.image, sizes: "512x512" }]
           : [],
       });
     } catch {}
