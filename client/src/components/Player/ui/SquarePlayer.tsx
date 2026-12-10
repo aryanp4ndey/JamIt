@@ -8,6 +8,9 @@ import { Slider } from "@/components/ui/slider";
 import { Profile } from "@/components/Profile";
 import { ArtworkImg } from "@/components/ArtworkImg";
 import { FileArrowDownIcon } from "@phosphor-icons/react";
+import { MicVocal } from "lucide-react";
+import { useLyrics } from "@/hooks/useLyrics";
+import { LyricsView } from "./LyricsView";
 
 function hashStr(s: string): number {
   let h = 0;
@@ -145,6 +148,16 @@ export function SquarePlayer({
   const scrollOffsetRef = useRef(0);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState(false);
+  const [showLyrics, setShowLyrics] = useState(false);
+  const hasTrack = Boolean(track?.name || activeVideoId);
+
+  const {
+    lyrics,
+    loading: lyricsLoading,
+    activeLineIndex,
+    offsetSec,
+    setOffsetSec,
+  } = useLyrics(track, currentTime, duration, showLyrics && hasTrack);
 
   const handleDownload = async () => {
     if (!track?.videoId || downloading) return;
@@ -329,13 +342,25 @@ export function SquarePlayer({
           ref={wrapRef}
           className="w-[70%] aspect-square sm:w-[clamp(4rem,39vh,1000rem)]  rounded-xl overflow-hidden mb-3 border border-white/10 relative select-none shadow-[0_0_40px_-8px_rgba(255,255,255,0.15)] mx-auto"
         >
-          <ArtworkImg
-            src={track?.image}
-            videoId={track?.videoId ?? activeVideoId}
-            fallbackSrc="/queue/sunflower.jpg"
-            alt={title}
-            className="w-full h-full object-cover"
-          />
+          {showLyrics && hasTrack ? (
+            <LyricsView
+              lyrics={lyrics}
+              loading={lyricsLoading}
+              activeLineIndex={activeLineIndex}
+              offsetSec={offsetSec}
+              onChangeOffset={setOffsetSec}
+              onSeek={onSeek}
+              albumArt={albumArt}
+            />
+          ) : (
+            <ArtworkImg
+              src={track?.image}
+              videoId={track?.videoId ?? activeVideoId}
+              fallbackSrc="/queue/sunflower.jpg"
+              alt={title}
+              className="w-full h-full object-cover"
+            />
+          )}
         </div>
 
         <div className="w-[90%] flex justify-center overflow-hidden items-center mb-3 shrink-0">
@@ -472,8 +497,22 @@ export function SquarePlayer({
             </button>
           )}
         </div>
-        <div className="flex gap-2 items-center text-xs text-white/50">
-          <span>JamIt</span>
+        <div className="flex gap-2 items-center text-xs">
+          <button
+            type="button"
+            disabled={!hasTrack}
+            onClick={() => setShowLyrics((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-all cursor-pointer disabled:opacity-40 disabled:cursor-default ${
+              showLyrics && hasTrack
+                ? "bg-white text-black font-semibold"
+                : "bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
+            }`}
+            aria-label={showLyrics ? "Show artwork" : "Show lyrics"}
+            title={showLyrics ? "Show artwork" : "Show synced lyrics"}
+          >
+            <MicVocal size={14} />
+            <span>Lyrics</span>
+          </button>
         </div>
       </div>
     </div>

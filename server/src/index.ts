@@ -19,6 +19,7 @@ import { searchYouTubeResults, getYoutubeMusicAlbumArt, getYouTubeVideoInfo, sea
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { checkRateLimit } from "./lib/ratelimit.js";
+import { getLyrics } from "./lib/lyrics.js";
 
 
 const audioCache = new Map<string, { cdnUrl: string; fetchedAt: number }>();
@@ -615,6 +616,32 @@ app.get("/api/audio/:videoId", async (c) => {
     console.error(`[AudioProxy] error for ${videoId}:`, err);
     audioCache.delete(videoId);
     return c.json({ error: "Proxy failed" }, 404);
+  }
+});
+
+app.get("/api/lyrics", async (c) => {
+  const payload = await verifyAuth(c);
+  if (!payload) return c.json({ error: "Unauthorized" }, 401);
+
+  const trackName = c.req.query("trackName")?.trim() ?? "";
+  const artistName = c.req.query("artistName")?.trim() ?? "";
+  const durationRaw = Number(c.req.query("duration") ?? 0);
+  const durationSec = Number.isFinite(durationRaw) && durationRaw > 0 ? durationRaw : undefined;
+
+  if (!trackName) return c.json({ error: "Missing trackName" }, 400);
+
+  const ip = c.req.header("x-forwarded-for") ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  const rl = await checkRateLimit(`lyrics:${ip}`, 60);
+  if (!rl.success) {
+    return c.json({ error: "rate_limited", retryAfter: rl.reset }, 429);
+  }
+
+  try {
+    const result = await getLyrics({ trackName, artistName, durationSec });
+    return c.json(result);
+  } catch (err) {
+    console.error("[Lyrics] fetch error:", err);
+    return c.json({ error: "Failed to fetch lyrics" }, 500);
   }
 });
 

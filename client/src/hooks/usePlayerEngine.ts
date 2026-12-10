@@ -37,7 +37,7 @@ declare global {
 let playerCounter = 0;
 const STALE_THRESHOLD_MS = 30 * 60 * 1000;
 const YT_POLL_MS = 250;
-const AUDIO_POLL_MS = 3000;
+const AUDIO_POLL_MS = 250;
 
 export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult {
   const configRef = useRef(config);
