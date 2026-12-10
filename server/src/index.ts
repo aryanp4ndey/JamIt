@@ -15,7 +15,7 @@ import playlistsRoute from "./routes/playlists.js";
 
 import { handleWS } from "./ws/handler.js";
 import { resolveJioSaavn, resolveJioSaavnById } from "./lib/jiosaavnAudio.js";
-import { searchYouTubeResults, getYoutubeMusicAlbumArt, getYouTubeVideoInfo, searchYouTubeWithMetadata, getYouTubeAudioUrl, getYouTubeAudioUrlFull, getYouTubeSuggestions, downloadYouTubeAudioFile } from "./lib/ytAudio.js";
+import { searchYouTubeResults, getYoutubeMusicAlbumArt, getYouTubeVideoInfo, searchYouTubeWithMetadata, getYouTubeAudioUrl, getYouTubeAudioUrlFull, getYouTubeSuggestions, downloadYouTubeAudioFile, getRadioRecommendations } from "./lib/ytAudio.js";
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { checkRateLimit } from "./lib/ratelimit.js";
@@ -617,6 +617,40 @@ app.get("/api/audio/:videoId", async (c) => {
     audioCache.delete(videoId);
     return c.json({ error: "Proxy failed" }, 404);
   }
+});
+
+app.get("/api/radio", async (c) => {
+  const payload = await verifyAuth(c);
+  if (!payload) return c.json({ error: "Unauthorized" }, 401);
+
+  const videoId = c.req.query("videoId")?.trim() || undefined;
+  const trackName = c.req.query("trackName")?.trim() || undefined;
+  const artistName = c.req.query("artistName")?.trim() || undefined;
+
+  if (!videoId && !trackName) {
+    return c.json({ error: "Missing videoId or trackName" }, 400);
+  }
+
+  const ip = c.req.header("x-forwarded-for") ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  const rl = await checkRateLimit(`radio:${ip}`, 40);
+  if (!rl.success) {
+    return c.json({ error: "rate_limited", retryAfter: rl.reset }, 429);
+  }
+
+  const recs = await getRadioRecommendations({ videoId, trackName, artistName });
+  const tracks = recs.map((r) => ({
+    id: `radio-${r.videoId}`,
+    source: "youtube",
+    videoId: r.videoId,
+    name: r.name,
+    duration_ms: r.durationMs || 0,
+    explicit: false,
+    artists: [{ name: r.artist || "Unknown Artist" }],
+    album: { name: "" },
+    image: r.thumbnail || "",
+  }));
+
+  return c.json({ tracks });
 });
 
 app.get("/api/lyrics", async (c) => {

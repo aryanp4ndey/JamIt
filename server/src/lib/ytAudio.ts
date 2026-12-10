@@ -135,6 +135,57 @@ export async function getYouTubeSuggestions(query: string): Promise<string[]> {
   }
 }
 
+export async function getRadioRecommendations(params: {
+  videoId?: string;
+  trackName?: string;
+  artistName?: string;
+}): Promise<YouTubeMusicSearchResult[]> {
+  const { videoId, trackName = "", artistName = "" } = params;
+  const seenIds = new Set<string>();
+  if (videoId) seenIds.add(videoId);
+
+  try {
+    const yt = await getYTMusic();
+    let seedVideoId = videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId) ? videoId : "";
+
+    if (!seedVideoId && trackName.trim()) {
+      const searchQ = artistName.trim() ? `${trackName.trim()} ${artistName.trim()}` : trackName.trim();
+      const hits = await yt.searchSongs(searchQ).catch(() => []);
+      seedVideoId = hits[0]?.videoId ?? "";
+      if (seedVideoId) seenIds.add(seedVideoId);
+    }
+
+    if (seedVideoId) {
+      const upNexts = await yt.getUpNexts(seedVideoId).catch(() => []);
+      const mapped = upNexts
+        .filter((item) => item?.videoId && !seenIds.has(item.videoId))
+        .slice(0, 10)
+        .map((item) => {
+          seenIds.add(item.videoId);
+          return {
+            videoId: item.videoId,
+            name: item.title,
+            artist: item.artists?.name || "",
+            thumbnail: bestThumbnail(item.thumbnails) || `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`,
+            durationMs: (item.duration || 0) * 1000,
+          };
+        });
+      if (mapped.length > 0) return mapped;
+    }
+
+    const fallbackQ = artistName.trim()
+      ? `${artistName.trim()} mix`
+      : trackName.trim()
+        ? `${trackName.trim()} mix`
+        : "top hits";
+    const fallbackResults = await searchYouTubeResults(fallbackQ);
+    return fallbackResults.filter((r) => r.videoId && !seenIds.has(r.videoId)).slice(0, 10);
+  } catch (err) {
+    console.error("[ytAudio] getRadioRecommendations failed:", err);
+    return [];
+  }
+}
+
 export async function getYoutubeMusicAlbumArt(name: string, artist?: string): Promise<string | null> {
   try {
     const yt = await getYTMusic();

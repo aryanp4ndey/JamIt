@@ -305,3 +305,43 @@ export function getRecentTracks(code: string): RecentTrack[] {
 export async function getTimeline(code: string): Promise<TimelineState> {
   return legacyManager.getTimeline(code);
 }
+
+export async function seedRoomState(
+  code: string,
+  hostId: string,
+  options: {
+    queue?: QueueTrack[];
+    initialTrack?: {
+      videoId: string;
+      source?: string;
+      trackName?: string;
+      artistName?: string;
+      image?: string;
+      currentTime?: number;
+      isPlaying?: boolean;
+      durationMs?: number;
+    };
+  },
+) {
+  await legacyManager.initRoom(code, hostId);
+  if (Array.isArray(options.queue) && options.queue.length > 0) {
+    await legacyManager.getStore().setQueue(code, options.queue.slice(0, 100));
+  }
+  if (options.initialTrack?.videoId) {
+    const now = Date.now();
+    const pos = Math.max(0, Number(options.initialTrack.currentTime ?? 0));
+    await setPlayback(code, {
+      videoId: options.initialTrack.videoId,
+      source: options.initialTrack.source ?? "youtube",
+      trackName: options.initialTrack.trackName ?? "",
+      artistName: options.initialTrack.artistName ?? "",
+      image: options.initialTrack.image ?? "",
+      isPlaying: Boolean(options.initialTrack.isPlaying),
+      currentTime: pos,
+      startedAt: now - pos * 1000,
+      pausedDurationMs: 0,
+      durationMs: Number(options.initialTrack.durationMs ?? 0),
+      updatedAt: now,
+    });
+  }
+}

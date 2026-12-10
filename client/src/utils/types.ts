@@ -21,6 +21,7 @@ export interface Track {
 
 export interface RecentTrack {
   videoId: string;
+  source?: string;
   trackName: string;
   artistName: string;
   image: string;

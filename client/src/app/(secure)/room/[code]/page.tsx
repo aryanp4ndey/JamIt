@@ -20,6 +20,7 @@ import {
   RoomTheme,
 } from "@/utils/roomHelpers";
 import { usePlaylists } from "@/hooks/usePlaylists";
+import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { RightSidebar } from "@/components/Player/ui/RightSidebar";
 import { RoomLoading } from "@/components/Player/ui/RoomLoading";
 import { SearchOverlay } from "@/components/Player/ui/SearchOverlay";
@@ -93,6 +94,10 @@ export default function RoomPage() {
   }, [engine]);
 
   const { likedTrackIds, toggleLike } = usePlaylists();
+  const { stopForRoom } = useGlobalPlayer();
+  useEffect(() => {
+    stopForRoom();
+  }, [stopForRoom]);
   const searchState = useSearch();
   const suggestState = useSuggestions(API_URL);
 

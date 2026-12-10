@@ -6,7 +6,7 @@ import { customAlphabet } from "nanoid";
 import { getCached, setCache } from "../lib/responseCache.js";
 import { requireAuth, type AuthEnv } from "../lib/requireAuth.js";
 import { createEphemeralRoom, deleteEphemeralRoom, getEphemeralRoom, hasEphemeralRoom, touchEphemeralRoom } from "../lib/ephemeralRooms.js";
-import { getRoomMembers } from "../ws/roomManager.js";
+import { getRoomMembers, seedRoomState } from "../ws/roomManager.js";
 
 type RoomsEnv = AuthEnv;
 
@@ -17,7 +17,8 @@ const genCode = customAlphabet("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", 6);
 roomsRoute.post("/", requireAuth, async (c) => {
   const userId = c.get("userId");
   const isGuest = c.get("isGuest");
-  const { name } = await c.req.json();
+  const body = await c.req.json();
+  const { name, queue, initialTrack } = body;
   if (!name?.trim()) return c.json({ error: "Room name required" }, 400);
 
   let code = genCode();
@@ -35,6 +36,9 @@ roomsRoute.post("/", requireAuth, async (c) => {
       hostId: userId,
       hostName: c.get("userName"),
     });
+    if (Array.isArray(queue) || initialTrack?.videoId) {
+      await seedRoomState(room.code, userId, { queue, initialTrack });
+    }
     return c.json({ room });
   }
 
@@ -51,6 +55,10 @@ roomsRoute.post("/", requireAuth, async (c) => {
     .returning();
 
   await db.insert(roomMembers).values({ roomId: room.id, userId });
+
+  if (Array.isArray(queue) || initialTrack?.videoId) {
+    await seedRoomState(room.code, userId, { queue, initialTrack });
+  }
 
   return c.json({ room });
 });

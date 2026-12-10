@@ -4,7 +4,7 @@ import { playlists, playlistTracks } from "../db/schema.js";
 import { eq, and, desc, asc } from "drizzle-orm";
 import { searchJioSaavnResults } from "../lib/jiosaavnAudio.js";
 import { searchYouTubeWithMetadata } from "../lib/ytAudio.js";
-import { getCached, setCache } from "../lib/responseCache.js";
+import { getCached, setCache, invalidateCache } from "../lib/responseCache.js";
 import { normalizeStr, isDurationMatchMs, upscaleJioImage } from "../lib/matching.js";
 import { requireAuth, type AuthEnv } from "../lib/requireAuth.js";
 
@@ -485,6 +485,117 @@ playlistsRoute.get("/", async (c) => {
   }
 });
 
+// POST /api/playlists — Create a new custom playlist
+playlistsRoute.post("/", async (c) => {
+  if (c.get("isGuest")) {
+    return c.json({ error: "Guest playlists are stored in your browser" }, 400);
+  }
+  const userId = c.get("userId");
+  const { name } = await c.req.json().catch(() => ({}));
+  const trimmed = typeof name === "string" ? name.trim().slice(0, 80) : "";
+  if (!trimmed) return c.json({ error: "Playlist name is required" }, 400);
+
+  const [playlist] = await db
+    .insert(playlists)
+    .values({ userId, name: trimmed, isLiked: false })
+    .returning();
+
+  invalidateCache(`playlists:${userId}`);
+  return c.json({ playlist: { ...playlist, coverImage: "", trackCount: 0 } });
+});
+
+// DELETE /api/playlists/:id — Delete a custom playlist (cannot delete Liked Songs)
+playlistsRoute.delete("/:id", async (c) => {
+  if (c.get("isGuest")) return c.json({ error: "Playlist not found" }, 404);
+  const userId = c.get("userId");
+  const playlistId = c.req.param("id");
+
+  const [playlist] = await db
+    .select()
+    .from(playlists)
+    .where(and(eq(playlists.id, playlistId), eq(playlists.userId, userId)))
+    .limit(1);
+  if (!playlist) return c.json({ error: "Playlist not found" }, 404);
+  if (playlist.isLiked) return c.json({ error: "Cannot delete Liked Songs" }, 400);
+
+  await db.delete(playlists).where(eq(playlists.id, playlist.id));
+  invalidateCache(`playlists:${userId}`);
+  return c.json({ success: true });
+});
+
+// POST /api/playlists/:id/tracks — Add a track to a playlist
+playlistsRoute.post("/:id/tracks", async (c) => {
+  if (c.get("isGuest")) {
+    return c.json({ error: "Guest playlists are stored in your browser" }, 400);
+  }
+  const userId = c.get("userId");
+  const playlistId = c.req.param("id");
+  const { videoId, trackName, artistName, image, durationMs } = await c.req.json().catch(() => ({}));
+  if (!videoId) return c.json({ error: "videoId is required" }, 400);
+
+  const [playlist] = await db
+    .select()
+    .from(playlists)
+    .where(and(eq(playlists.id, playlistId), eq(playlists.userId, userId)))
+    .limit(1);
+  if (!playlist) return c.json({ error: "Playlist not found" }, 404);
+
+  const [existing] = await db
+    .select()
+    .from(playlistTracks)
+    .where(and(eq(playlistTracks.playlistId, playlistId), eq(playlistTracks.videoId, videoId)))
+    .limit(1);
+  if (existing) {
+    return c.json({ added: false, duplicate: true, track: existing });
+  }
+
+  const [maxPos] = await db
+    .select({ pos: playlistTracks.position })
+    .from(playlistTracks)
+    .where(eq(playlistTracks.playlistId, playlistId))
+    .orderBy(desc(playlistTracks.position))
+    .limit(1);
+
+  const nextPos = (maxPos?.pos ?? -1) + 1;
+  const [inserted] = await db
+    .insert(playlistTracks)
+    .values({
+      playlistId,
+      videoId,
+      trackName: trackName || "Unknown Track",
+      artistName: artistName || "Unknown Artist",
+      image: image || "",
+      durationMs: durationMs || 0,
+      position: nextPos,
+    })
+    .returning();
+
+  invalidateCache(`playlists:${userId}`);
+  return c.json({ added: true, track: inserted });
+});
+
+// DELETE /api/playlists/:id/tracks/:videoId — Remove a track from a playlist
+playlistsRoute.delete("/:id/tracks/:videoId", async (c) => {
+  if (c.get("isGuest")) return c.json({ error: "Playlist not found" }, 404);
+  const userId = c.get("userId");
+  const playlistId = c.req.param("id");
+  const videoId = c.req.param("videoId");
+
+  const [playlist] = await db
+    .select()
+    .from(playlists)
+    .where(and(eq(playlists.id, playlistId), eq(playlists.userId, userId)))
+    .limit(1);
+  if (!playlist) return c.json({ error: "Playlist not found" }, 404);
+
+  await db
+    .delete(playlistTracks)
+    .where(and(eq(playlistTracks.playlistId, playlistId), eq(playlistTracks.videoId, videoId)));
+
+  invalidateCache(`playlists:${userId}`);
+  return c.json({ success: true });
+});
+
 // GET /api/playlists/liked/ids — Return array of videoIds in Liked Songs playlist for fast toggles
 playlistsRoute.get("/liked/ids", async (c) => {
   if (c.get("isGuest")) return c.json({ ids: [] });
@@ -582,6 +693,7 @@ playlistsRoute.post("/liked/toggle", async (c) => {
 
     if (existingTrack) {
       await db.delete(playlistTracks).where(eq(playlistTracks.id, existingTrack.id));
+      invalidateCache(`playlists:${userId}`);
       return c.json({ liked: false });
     } else {
       const [maxPos] = await db
@@ -603,6 +715,7 @@ playlistsRoute.post("/liked/toggle", async (c) => {
         position: nextPos,
       });
 
+      invalidateCache(`playlists:${userId}`);
       return c.json({ liked: true });
     }
   } catch (err) {
