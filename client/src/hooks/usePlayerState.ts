@@ -92,29 +92,32 @@ export function usePlayerState(): UsePlayerStateReturn {
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
     navigator.mediaSession.playbackState =
-      playerState === "playing" ? "playing"
-      : playerState === "paused" ? "paused"
-      : "none";
-  }, [playerState]);
+      playerState === "playing" || (playerState === "loading" && playing)
+        ? "playing"
+        : playerState === "paused"
+          ? "paused"
+          : "none";
+  }, [playerState, playing]);
 
   const lastMetadataVideoIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
-    if (playerState !== "playing" || !nowPlaying) {
-      if (!nowPlaying) lastMetadataVideoIdRef.current = null;
+    if (!nowPlaying) {
+      lastMetadataVideoIdRef.current = null;
       return;
     }
+    if (playerState !== "playing" && playerState !== "loading" && playerState !== "paused") return;
     if (nowPlaying.videoId && nowPlaying.videoId === lastMetadataVideoIdRef.current) return;
     lastMetadataVideoIdRef.current = nowPlaying.videoId;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: nowPlaying.name || "Unknown",
         artist: nowPlaying.artists?.[0]?.name || "Unknown",
-        album: nowPlaying.album?.name || "",
+        album: nowPlaying.album?.name || "JamIt",
         artwork: nowPlaying.image
           ? [{ src: nowPlaying.image, sizes: "512x512" }]
-          : [],
+          : [{ src: "/publiclogo.png", sizes: "512x512", type: "image/png" }],
       });
     } catch {}
   }, [playerState, nowPlaying]);

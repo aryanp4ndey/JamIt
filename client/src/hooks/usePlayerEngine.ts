@@ -41,6 +41,31 @@ const STALE_THRESHOLD_MS = 30 * 60 * 1000;
 const YT_POLL_MS = 250;
 const AUDIO_POLL_MS = 250;
 
+function createSilentWavUrl(): string {
+  const sampleRate = 8000;
+  const numSamples = 4000; // 0.5s 16-bit mono PCM silence
+  const dataBytes = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataBytes, true);
+  return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+}
+
 export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult {
   const configRef = useRef(config);
   configRef.current = config;
@@ -52,6 +77,9 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audio2Ref = useRef<HTMLAudioElement | null>(null);
+  const keepaliveRef = useRef<HTMLAudioElement | null>(null);
+  const keepaliveUrlRef = useRef<string | null>(null);
+  const keepaliveUnlockedRef = useRef(false);
   const activeAudioRef = useRef<"a" | "b">("a");
   const playerRef = useRef<any>(null);
   const apiReadyRef = useRef(false);
@@ -111,11 +139,32 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
   const startYTRef = useRef<(videoId: string, startTime: number) => void>(() => {});
 
+  const startKeepalive = useCallback(() => {
+    const ka = keepaliveRef.current;
+    if (!ka || !configRef.current.isPlaying) return;
+    try {
+      ka.volume = 0.005;
+      if (ka.paused) {
+        ka.play().catch(() => {});
+      }
+    } catch {}
+  }, []);
+
+  const stopKeepalive = useCallback(() => {
+    const ka = keepaliveRef.current;
+    if (!ka) return;
+    try {
+      if (!ka.paused) ka.pause();
+    } catch {}
+  }, []);
+
   // ── Audio elements lifecycle ──
   useEffect(() => {
     const makeAudio = () => {
       const el = new Audio();
       el.preload = "auto";
+      el.setAttribute("playsinline", "true");
+      (el as any).playsInline = true;
       el.style.display = "none";
       document.body.appendChild(el);
 
@@ -127,7 +176,10 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         fn();
       };
 
-      el.onplay = guard(() => configRef.current.onPlay());
+      el.onplay = guard(() => {
+        stopKeepalive();
+        configRef.current.onPlay();
+      });
       el.onpause = guard(() => configRef.current.onPause());
       el.onended = guard(() => {
         if (!endedSentRef.current && !youtubeErrorRef.current) {
@@ -155,6 +207,19 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
     const elA = makeAudio();
     const elB = makeAudio();
+
+    const silentUrl = createSilentWavUrl();
+    keepaliveUrlRef.current = silentUrl;
+    const ka = new Audio();
+    ka.src = silentUrl;
+    ka.loop = true;
+    ka.volume = 0.005;
+    ka.preload = "auto";
+    ka.setAttribute("playsinline", "true");
+    (ka as any).playsInline = true;
+    ka.style.display = "none";
+    document.body.appendChild(ka);
+    keepaliveRef.current = ka;
 
     audioRef.current = elA;
     audio2Ref.current = elB;
@@ -209,8 +274,17 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
       audioRef.current = null;
       audio2Ref.current = null;
+
+      ka.pause();
+      ka.src = "";
+      document.body.removeChild(ka);
+      keepaliveRef.current = null;
+      if (keepaliveUrlRef.current) {
+        URL.revokeObjectURL(keepaliveUrlRef.current);
+        keepaliveUrlRef.current = null;
+      }
     };
-  }, []);
+  }, [stopKeepalive]);
 
   // ── YouTube IFrame API script ──
   useEffect(() => {
@@ -230,29 +304,23 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     return () => { div.remove(); };
   }, []);
 
-  // ── Safe audio play (handles AbortError / NotAllowedError) ──
+  // ── Safe audio play (calls play immediately to keep Android/Samsung background audio focus) ──
   const safePlay = useCallback((audio: HTMLAudioElement) => {
     if (!audio.src || audio.src === "") { return Promise.resolve(); }
 
-    if (audio.readyState < 1) {
-      return new Promise<void>((resolve) => {
-        const onCanPlay = () => {
-          audio.removeEventListener("canplay", onCanPlay);
-          audio.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
-          audio.play().catch((err: DOMException) => {
-            if (err.name === "AbortError") {
-              abortCountRef.current++;
-            } else {
-            }
-          }).then(() => resolve());
-        };
-        const onError = () => {
-          audio.removeEventListener("canplay", onCanPlay);
-          audio.removeEventListener("error", onError);
-          resolve();
-        };
-        audio.addEventListener("canplay", onCanPlay, { once: true });
-        audio.addEventListener("error", onError, { once: true });
+    if (
+      !keepaliveUnlockedRef.current &&
+      keepaliveRef.current &&
+      typeof document !== "undefined" &&
+      !document.hidden
+    ) {
+      const ka = keepaliveRef.current;
+      keepaliveUnlockedRef.current = true;
+      ka.volume = 0.001;
+      ka.play().then(() => {
+        if (lastModeRef.current === "audio") ka.pause();
+      }).catch(() => {
+        keepaliveUnlockedRef.current = false;
       });
     }
 
@@ -260,14 +328,22 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     return audio.play().catch((err: DOMException) => {
       if (err.name === "AbortError") {
         abortCountRef.current++;
-        if (abortCountRef.current > 5) {
-          return;
-        }
-      } else if (err.name === "NotAllowedError") {
         return;
-      } else {
-        abortCountRef.current = 0;
       }
+      if (err.name === "NotAllowedError") {
+        // Fallback to primary element (elA) if secondary crossfade element lacks background gesture activation
+        const primary = audioRef.current;
+        if (primary && audio !== primary && audio.src) {
+          activeAudioRef.current = "a";
+          primary.muted = false;
+          primary.preload = "auto";
+          primary.src = audio.src;
+          primary.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
+          return primary.play().catch(() => {});
+        }
+        return;
+      }
+      abortCountRef.current = 0;
     });
   }, []);
 
@@ -616,6 +692,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
     if (!videoId) {
       crossfadeArmedRef.current = false;
+      stopKeepalive();
       stopCurrentImmediately(true);
       setMode("idle");
       lastVideoIdRef.current = null;
@@ -648,6 +725,9 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       cleanupCurrentAudio();
       crossfadeFromRef.current = { audio: activeEl, sec: fadeSec };
     } else {
+      if (configRef.current.isPlaying) {
+        startKeepalive();
+      }
       stopCurrentImmediately();
     }
 
@@ -703,6 +783,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         if (audio.paused) safePlay(audio);
       } else {
         cancelCrossfade();
+        stopKeepalive();
         if (!audio.paused) audio.pause();
       }
     } else if (mode === "youtube") {
@@ -712,8 +793,10 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       } else {
         playerRef.current.pauseVideo?.();
       }
+    } else if (!config.isPlaying) {
+      stopKeepalive();
     }
-  }, [config.isPlaying, mode, safePlay, cancelCrossfade]);
+  }, [config.isPlaying, mode, safePlay, cancelCrossfade, stopKeepalive]);
 
   // ── Volume effect ──
   useEffect(() => {

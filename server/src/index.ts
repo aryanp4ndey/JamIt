@@ -297,6 +297,14 @@ app.post("/api/resolve", async (c) => {
     }
   }
 
+  // Fallback to JioSaavn even when source was tagged "youtube" (e.g. Radio/Search) so mobile lockscreen <audio> works cleanly
+  if (preferYoutube && body.name?.trim()) {
+    const jioFallback = await resolveJioSaavn(body.videoId, body.name, body.artists, body.duration);
+    if (jioFallback?.url) {
+      return cacheAndReturn(jioFallback.url, "jiosaavn");
+    }
+  }
+
   if (!isYouTubeId && body.name?.trim()) {
     const yt = await searchYouTubeWithMetadata(`${body.name} ${body.artists || ""}`.trim());
     if (yt?.videoId) {

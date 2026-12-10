@@ -490,7 +490,12 @@ export function GlobalPlayerProvider({
     [],
   );
 
-  // Keep MediaSession actions wired when outside rooms
+  const skipNextRef = useRef(skipNext);
+  skipNextRef.current = skipNext;
+  const skipBackRef = useRef(skipBack);
+  skipBackRef.current = skipBack;
+
+  // Wire full OS lockscreen / notification MediaSession handlers & position sync for Solo mode
   useEffect(() => {
     if (isInRoom) return;
     player.mediaSessionCbsRef.current = {
@@ -500,7 +505,51 @@ export function GlobalPlayerProvider({
       onSeekForward: () => engine.seekTo(engine.currentTime + 10),
       onSeekBackward: () => engine.seekTo(Math.max(0, engine.currentTime - 10)),
     };
-  }, [isInRoom, player.mediaSessionCbsRef, skipNext, skipBack, engine]);
+
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.setActionHandler("play", () => player.play());
+      navigator.mediaSession.setActionHandler("pause", () => player.pause());
+      navigator.mediaSession.setActionHandler("previoustrack", () =>
+        skipBackRef.current(),
+      );
+      navigator.mediaSession.setActionHandler("nexttrack", () =>
+        skipNextRef.current(),
+      );
+      navigator.mediaSession.setActionHandler("seekbackward", () => {
+        const cur = engineRef.current?.currentTime ?? 0;
+        engineRef.current?.seekTo(Math.max(0, cur - 10));
+      });
+      navigator.mediaSession.setActionHandler("seekforward", () => {
+        const cur = engineRef.current?.currentTime ?? 0;
+        const dur = engineRef.current?.duration ?? 0;
+        engineRef.current?.seekTo(dur > 0 ? Math.min(dur, cur + 10) : cur + 10);
+      });
+      navigator.mediaSession.setActionHandler("seekto", (details) => {
+        if (details.seekTime != null) {
+          engineRef.current?.seekTo(details.seekTime);
+        }
+      });
+    } catch {}
+  }, [isInRoom, player, skipNext, skipBack, engine]);
+
+  useEffect(() => {
+    if (isInRoom || !player.nowPlaying) return;
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    const id = setInterval(() => {
+      const dur = engineRef.current?.duration ?? 0;
+      const cur = engineRef.current?.currentTime ?? 0;
+      if (dur <= 0) return;
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: dur,
+          playbackRate: 1,
+          position: Math.min(dur, Math.max(0, cur)),
+        });
+      } catch {}
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isInRoom, player.nowPlaying]);
 
   const startJamFromSolo = useCallback(
     async (roomName?: string) => {
