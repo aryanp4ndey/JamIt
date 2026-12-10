@@ -62,44 +62,45 @@ const VIBE_MIXES = [
     title: "Late Night Lo-Fi",
     subtitle: "Warm beats & mellow chill",
     query: "lofi chill beats to relax",
-    gradient: "from-indigo-600/40 via-purple-600/25 to-zinc-900",
   },
   {
     id: "bollywood",
     title: "Bollywood Chill",
     subtitle: "Acoustic Hindi & soulful hits",
     query: "arijit singh chill acoustic hits",
-    gradient: "from-rose-600/40 via-amber-500/20 to-zinc-900",
   },
   {
     id: "pop",
     title: "Pop Hits",
     subtitle: "Chart toppers right now",
     query: "top pop hits 2025",
-    gradient: "from-sky-500/40 via-indigo-500/25 to-zinc-900",
   },
   {
     id: "hiphop",
     title: "Hip-Hop Energy",
-    subtitle: "Heavy bass & bounce",
+    subtitle: "Heavy bass & clean bounce",
     query: "hip hop rap hits",
-    gradient: "from-amber-500/40 via-orange-600/25 to-zinc-900",
   },
   {
     id: "focus",
     title: "Focus & Flow",
     subtitle: "Ambient instrumental deep work",
     query: "ambient instrumental focus music",
-    gradient: "from-emerald-500/35 via-teal-600/20 to-zinc-900",
   },
   {
     id: "indie",
     title: "Indie Acoustics",
     subtitle: "Guitars, vocals & warm vibes",
     query: "indie acoustic chill",
-    gradient: "from-violet-500/40 via-fuchsia-600/20 to-zinc-900",
   },
 ];
+
+function getGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Good morning";
+  if (hr < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 function playlistItemToTrack(item: PlaylistTrackItem): Track {
   return {
@@ -196,7 +197,7 @@ export default function BrowsePage() {
   const suggestState = useSuggestions(API_URL);
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [creatingRoom, setCreatingRoom] = useState(false);
+  const [enteringRoom, setEnteringRoom] = useState<string | null>(null);
   const [loadingVibeId, setLoadingVibeId] = useState<string | null>(null);
 
   // New playlist inline form
@@ -231,6 +232,13 @@ export default function BrowsePage() {
     [globalPlayer.recentTracks],
   );
 
+  // Preload room bundle so clicking Create Room / Start Jam enters faster
+  useEffect(() => {
+    if (user) {
+      router.prefetch("/room/_");
+    }
+  }, [user, router]);
+
   // Global keyboard shortcut `/` or Cmd/Ctrl+K opens SearchOverlay
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -260,6 +268,8 @@ export default function BrowsePage() {
     const clean = code.trim().toUpperCase();
     if (!clean) return;
     setJoinOpen(false);
+    setEnteringRoom(`Joining ${clean}...`);
+    globalPlayer.stopForRoom();
     router.push(`/room/${clean}`);
   };
 
@@ -294,9 +304,19 @@ export default function BrowsePage() {
     }
   };
 
+  const handleStartJam = async () => {
+    if (enteringRoom || globalPlayer.isStartingJam) return;
+    setEnteringRoom("Creating your Jam Room...");
+    try {
+      await globalPlayer.startJamFromSolo();
+    } catch {
+      setEnteringRoom(null);
+    }
+  };
+
   const handleCreateFreshRoom = async () => {
-    if (creatingRoom) return;
-    setCreatingRoom(true);
+    if (enteringRoom) return;
+    setEnteringRoom("Creating your Jam Room...");
     try {
       const token = localStorage.getItem("jamit_token");
       const name = `${user?.name?.split(" ")[0] || "Jam"}'s Room ${Math.floor(100 + Math.random() * 900)}`;
@@ -313,10 +333,18 @@ export default function BrowsePage() {
         if (user?.isGuest) saveGuestRoom(data.room);
         globalPlayer.stopForRoom();
         router.push(`/room/${data.room.code}`);
+        return;
       }
-    } finally {
-      setCreatingRoom(false);
+      setEnteringRoom(null);
+    } catch {
+      setEnteringRoom(null);
     }
+  };
+
+  const handleEnterRoom = (code: string) => {
+    setEnteringRoom(`Entering ${code}...`);
+    globalPlayer.stopForRoom();
+    router.push(`/room/${code}`);
   };
 
   const handleDeleteRoom = async (e: React.MouseEvent, room: RoomInfo) => {
@@ -436,30 +464,41 @@ export default function BrowsePage() {
   const isPlayingSoloNow = Boolean(globalPlayer.nowPlaying && globalPlayer.playing);
 
   return (
-    <div className="min-h-dvh bg-gradient-to-b from-[#07070c] via-[#0b0d1f] to-[#060919] text-white">
-      {/* Top Sticky Navbar */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#07070c]/80 backdrop-blur-xl">
+    <div className="min-h-dvh bg-linear-to-b from-black to-blue-950 text-white">
+      {/* Instant Room Transition Overlay */}
+      {enteringRoom && (
+        <div className="fixed inset-0 z-[70] bg-linear-to-b from-black to-blue-950 flex flex-col items-center justify-center gap-4">
+          <img src="/logo/tvlogo.svg" alt="JamIt" className="w-16 opacity-90" />
+          <div className="flex items-center gap-2.5 text-sm font-medium text-white/80">
+            <Loader2 size={16} className="animate-spin text-blue-100" />
+            <span>{enteringRoom}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Quiet Arc-style Sticky Command Header */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-black/45 backdrop-blur-2xl">
         <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <img src="/logo/tvlogo.svg" alt="JamIt" className="w-12 sm:w-14" />
             {user?.isGuest && (
-              <span className="hidden sm:inline-flex text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 border border-white/10">
+              <span className="hidden sm:inline-flex text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/70 border border-white/10">
                 Guest
               </span>
             )}
           </div>
 
-          {/* Search trigger */}
+          {/* Search Command Bar */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex-1 max-w-md flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-left text-xs sm:text-sm text-zinc-300 transition-colors cursor-pointer"
+            className="flex-1 max-w-md flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-left text-xs sm:text-sm text-white/60 transition-all cursor-pointer"
           >
-            <Search size={16} className="text-zinc-400 shrink-0" />
+            <Search size={15} className="text-white/55 shrink-0" />
             <span className="truncate flex-1">
               Search songs, artists, albums...
             </span>
-            <kbd className="hidden md:inline-block text-[10px] font-mono text-zinc-400 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
+            <kbd className="hidden md:inline-block text-[10px] font-mono text-white/50 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
               /
             </kbd>
           </button>
@@ -468,7 +507,7 @@ export default function BrowsePage() {
             <button
               type="button"
               onClick={() => setJoinOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
             >
               <KeyRound size={14} />
               <span>Join Code</span>
@@ -476,16 +515,12 @@ export default function BrowsePage() {
 
             <button
               type="button"
-              onClick={() => globalPlayer.startJamFromSolo()}
-              disabled={globalPlayer.isStartingJam}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              onClick={handleStartJam}
+              disabled={Boolean(enteringRoom) || globalPlayer.isStartingJam}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-100 text-black hover:bg-blue-200 text-xs font-bold tracking-wide shadow-[0_0_20px_rgba(255,255,255,0.12)] transition-all cursor-pointer disabled:opacity-60"
             >
-              {globalPlayer.isStartingJam ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Users size={14} />
-              )}
-              <span className="hidden sm:inline">Start a Jam</span>
+              <Users size={14} />
+              <span className="hidden sm:inline">Start Jam</span>
               <span className="sm:hidden">Jam</span>
             </button>
 
@@ -495,22 +530,22 @@ export default function BrowsePage() {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-6 pb-32 space-y-10">
+      <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-7 pb-32 space-y-10">
         {/* Hero Greeting + Personal Cards */}
         <section className="space-y-4">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-indigo-300/90">
-                Music Home
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                Your Music
               </p>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-0.5">
-                Welcome back, {firstName}
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-white mt-1">
+                {getGreeting()}, {firstName}
               </h1>
             </div>
             <button
               type="button"
               onClick={() => setJoinOpen(true)}
-              className="sm:hidden inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-white cursor-pointer"
+              className="sm:hidden inline-flex items-center gap-1 text-xs font-medium text-white/75 hover:text-white cursor-pointer"
             >
               <KeyRound size={13} />
               Join Code
@@ -518,29 +553,31 @@ export default function BrowsePage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Card 1: Jump Back In / Solo Session */}
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-indigo-950/70 via-zinc-900/90 to-zinc-950 p-5 flex items-center gap-4">
+            {/* Card 1: Jump Back In / Active Solo Session */}
+            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-xl p-5 flex items-center gap-4">
               {heroTrack ? (
                 <>
-                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-zinc-800 shrink-0 border border-white/10 shadow-xl">
+                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-white/10 shrink-0 border border-white/10 shadow-xl">
                     <ArtworkImg
                       src={heroTrack.image}
+                      videoId={heroTrack.videoId}
+                      fallbackSrc="/queue/pfp.jpg"
                       alt={heroTrack.name}
                       className="w-full h-full object-cover"
                     />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/20">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/75">
                       <Radio size={10} />
-                      {globalPlayer.nowPlaying ? "Solo Session Active" : "Jump Back In"}
+                      {globalPlayer.nowPlaying ? "Playing Solo" : "Jump Back In"}
                     </span>
-                    <h2 className="text-base sm:text-lg font-bold text-white truncate">
+                    <h2 className="text-base sm:text-lg font-semibold text-white truncate">
                       {heroTrack.name}
                     </h2>
-                    <p className="text-xs text-zinc-400 truncate">
+                    <p className="text-xs text-white/55 truncate">
                       {heroTrack.artists?.map((a) => a.name).join(", ") || "Unknown"}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -550,7 +587,7 @@ export default function BrowsePage() {
                             globalPlayer.resumeSnapshot();
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-bold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold transition-all cursor-pointer"
                       >
                         <Play size={13} className="fill-black" />
                         <span>
@@ -563,9 +600,9 @@ export default function BrowsePage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => globalPlayer.startJamFromSolo()}
-                        disabled={globalPlayer.isStartingJam}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition-colors cursor-pointer"
+                        onClick={handleStartJam}
+                        disabled={Boolean(enteringRoom) || globalPlayer.isStartingJam}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
                       >
                         <Users size={13} />
                         <span>Invite Friends</span>
@@ -576,54 +613,55 @@ export default function BrowsePage() {
               ) : (
                 <div className="flex items-center justify-between gap-4 w-full py-1">
                   <div className="space-y-1.5">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/75">
                       <Sparkles size={10} />
-                      Autoplay Radio Ready
+                      Autoplay Radio
                     </span>
-                    <h2 className="text-lg font-bold text-white">
+                    <h2 className="text-lg font-semibold text-white">
                       Press play on anything
                     </h2>
-                    <p className="text-xs text-zinc-400 max-w-sm">
-                      Listen solo with endless Autoplay Radio & Crossfade, or tap Start a Jam anytime to bring friends in.
+                    <p className="text-xs text-white/55 max-w-sm leading-relaxed">
+                      Listen solo with seamless Crossfade & Autoplay Radio, or start a synced Jam Room anytime.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSearchOpen(true)}
-                    className="shrink-0 w-12 h-12 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
+                    className="shrink-0 w-12 h-12 rounded-xl bg-blue-100 hover:bg-blue-200 text-black flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
                     aria-label="Search music"
                   >
-                    <Search size={20} />
+                    <Search size={19} />
                   </button>
                 </div>
               )}
             </div>
 
             {/* Card 2: Liked Songs */}
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-rose-950/60 via-zinc-900/90 to-zinc-950 p-5 flex items-center gap-4">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-gradient-to-br from-rose-500 to-indigo-600 flex items-center justify-center shrink-0 shadow-xl overflow-hidden">
+            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-xl p-5 flex items-center gap-4">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center shrink-0 shadow-xl overflow-hidden">
                 {likedPlaylist?.coverImage ? (
                   <ArtworkImg
                     src={likedPlaylist.coverImage}
+                    fallbackSrc="/queue/pfp.jpg"
                     alt="Liked Songs"
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <Heart size={32} className="text-white fill-white" />
+                  <Heart size={28} className="text-white/80 fill-white/80" />
                 )}
               </div>
               <div className="min-w-0 flex-1 space-y-1.5">
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/20">
-                  Your Favorites
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/75">
+                  Collection
                 </span>
-                <h2 className="text-base sm:text-lg font-bold text-white truncate">
+                <h2 className="text-base sm:text-lg font-semibold text-white truncate">
                   Liked Songs
                 </h2>
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-white/55">
                   {likedPlaylist?.trackCount ?? likedTrackIds.size}{" "}
                   {(likedPlaylist?.trackCount ?? likedTrackIds.size) === 1 ? "song" : "songs"}
                 </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 pt-1.5">
                   <button
                     type="button"
                     onClick={() =>
@@ -631,7 +669,7 @@ export default function BrowsePage() {
                         ? handlePlayPlaylist(likedPlaylist, false)
                         : setSearchOpen(true)
                     }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-bold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold transition-all cursor-pointer"
                   >
                     <Play size={13} className="fill-black" />
                     <span>Play</span>
@@ -640,7 +678,7 @@ export default function BrowsePage() {
                     <button
                       type="button"
                       onClick={() => handleOpenPlaylistModal(likedPlaylist)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
                     >
                       <ListMusic size={13} />
                       <span>View Songs</span>
@@ -652,15 +690,15 @@ export default function BrowsePage() {
           </div>
         </section>
 
-        {/* Quick Vibe Mixes (1-Tap Instant Solo Playback) */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-bold text-white">Quick Vibe Mixes</h2>
-              <p className="text-xs text-zinc-400">
-                1-tap instant mixes powered by Autoplay Radio
-              </p>
-            </div>
+        {/* Quick Vibe Mixes (Calm Obsidian Glass Editorial Cards) */}
+        <section className="space-y-3.5">
+          <div>
+            <h2 className="text-base sm:text-lg font-semibold text-white">
+              Quick Vibe Mixes
+            </h2>
+            <p className="text-xs text-white/50">
+              Instant mixes with continuous Autoplay Radio
+            </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -672,10 +710,10 @@ export default function BrowsePage() {
                   type="button"
                   onClick={() => handlePlayVibe(vibe)}
                   disabled={Boolean(loadingVibeId)}
-                  className={`group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br ${vibe.gradient} p-4 text-left transition-all hover:border-white/25 hover:-translate-y-0.5 cursor-pointer disabled:opacity-70`}
+                  className="group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] backdrop-blur-xl p-4 text-left transition-all hover:border-white/20 hover:-translate-y-0.5 cursor-pointer disabled:opacity-60"
                 >
                   <div className="flex items-center justify-between mb-6">
-                    <span className="w-8 h-8 rounded-full bg-black/35 flex items-center justify-center text-white group-hover:bg-white group-hover:text-black transition-colors">
+                    <span className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center group-hover:bg-blue-100 group-hover:text-black transition-all">
                       {busy ? (
                         <Loader2 size={15} className="animate-spin" />
                       ) : (
@@ -683,10 +721,10 @@ export default function BrowsePage() {
                       )}
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-white leading-tight">
+                  <p className="text-sm font-semibold text-white leading-snug">
                     {vibe.title}
                   </p>
-                  <p className="text-[11px] text-zinc-300/80 mt-1 line-clamp-2">
+                  <p className="text-[11px] text-white/50 mt-1 line-clamp-2">
                     {vibe.subtitle}
                   </p>
                 </button>
@@ -699,16 +737,18 @@ export default function BrowsePage() {
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-white">Your Playlists</h2>
-              <p className="text-xs text-zinc-400">
-                Save custom collections and queue them solo or inside any Jam Room
+              <h2 className="text-base sm:text-lg font-semibold text-white">
+                Your Playlists
+              </h2>
+              <p className="text-xs text-white/50">
+                Custom collections for solo sessions or Jam Rooms
               </p>
             </div>
 
             <button
               type="button"
               onClick={() => setShowNewPlaylist((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-xs font-semibold text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
             >
               <Plus size={14} />
               <span>New Playlist</span>
@@ -718,27 +758,27 @@ export default function BrowsePage() {
           {showNewPlaylist && (
             <form
               onSubmit={handleCreatePlaylist}
-              className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-white/[0.05] border border-white/10 max-w-md"
+              className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-white/[0.05] border border-white/10 backdrop-blur-xl max-w-md"
             >
               <input
                 type="text"
                 value={newPlaylistName}
                 onChange={(e) => setNewPlaylistName(e.target.value)}
-                placeholder="Playlist name (e.g. Midnight Drive)..."
+                placeholder="Playlist name (e.g. Night Drive)..."
                 autoFocus
-                className="flex-1 min-w-[180px] bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+                className="flex-1 min-w-[180px] bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/40 outline-none focus:border-white/30"
               />
               <button
                 type="submit"
                 disabled={!newPlaylistName.trim() || creatingPlaylist}
-                className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-blue-100 hover:bg-blue-200 text-xs font-bold text-black cursor-pointer disabled:opacity-50"
               >
                 {creatingPlaylist ? "Creating..." : "Create"}
               </button>
               <button
                 type="button"
                 onClick={() => setShowNewPlaylist(false)}
-                className="px-3 py-2 rounded-xl text-xs text-zinc-400 hover:text-white cursor-pointer"
+                className="px-3 py-2 rounded-lg text-xs text-white/60 hover:text-white cursor-pointer"
               >
                 Cancel
               </button>
@@ -746,12 +786,12 @@ export default function BrowsePage() {
           )}
 
           {customPlaylists.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center space-y-2">
-              <Music2 size={24} className="mx-auto text-zinc-500" />
-              <p className="text-sm font-medium text-zinc-300">
+            <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center space-y-1.5">
+              <Music2 size={22} className="mx-auto text-white/35" />
+              <p className="text-sm font-medium text-white/75">
                 No custom playlists yet
               </p>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-white/45">
                 Create one above or save songs straight from the player.
               </p>
             </div>
@@ -761,17 +801,18 @@ export default function BrowsePage() {
                 <div
                   key={pl.id}
                   onClick={() => handleOpenPlaylistModal(pl)}
-                  className="group relative rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] p-3 transition-all cursor-pointer"
+                  className="group relative rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] backdrop-blur-xl p-3 transition-all cursor-pointer"
                 >
-                  <div className="relative aspect-square rounded-xl overflow-hidden bg-gradient-to-br from-indigo-900/70 to-zinc-900 mb-3 flex items-center justify-center">
+                  <div className="relative aspect-square rounded-xl overflow-hidden bg-white/[0.06] mb-3 flex items-center justify-center">
                     {pl.coverImage ? (
                       <ArtworkImg
                         src={pl.coverImage}
+                        fallbackSrc="/queue/pfp.jpg"
                         alt={pl.name}
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <ListMusic size={28} className="text-zinc-500" />
+                      <ListMusic size={26} className="text-white/40" />
                     )}
 
                     <button
@@ -781,9 +822,9 @@ export default function BrowsePage() {
                         handlePlayPlaylist(pl, false);
                       }}
                       aria-label={`Play ${pl.name}`}
-                      className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-indigo-500 hover:bg-indigo-400 text-white flex items-center justify-center shadow-xl opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer"
+                      className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-blue-100 hover:bg-blue-200 text-black flex items-center justify-center shadow-xl opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer"
                     >
-                      <Play size={16} className="fill-white ml-0.5" />
+                      <Play size={16} className="fill-black ml-0.5" />
                     </button>
 
                     <button
@@ -795,16 +836,16 @@ export default function BrowsePage() {
                         }
                       }}
                       aria-label={`Delete ${pl.name}`}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-zinc-300 hover:text-rose-400 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white/75 hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       <Trash2 size={13} />
                     </button>
                   </div>
 
-                  <p className="text-sm font-semibold text-white truncate">
+                  <p className="text-sm font-medium text-white truncate">
                     {pl.name}
                   </p>
-                  <p className="text-xs text-zinc-400 mt-0.5">
+                  <p className="text-xs text-white/50 mt-0.5">
                     {pl.trackCount} {pl.trackCount === 1 ? "track" : "tracks"}
                   </p>
                 </div>
@@ -813,12 +854,14 @@ export default function BrowsePage() {
           )}
         </section>
 
-        {/* Jam Rooms Section (Social Sync) */}
+        {/* Jam Rooms Section */}
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-white">Jam Rooms</h2>
-              <p className="text-xs text-zinc-400">
+              <h2 className="text-base sm:text-lg font-semibold text-white">
+                Jam Rooms
+              </h2>
+              <p className="text-xs text-white/50">
                 Real-time synced rooms to listen with friends
               </p>
             </div>
@@ -826,7 +869,7 @@ export default function BrowsePage() {
               <button
                 type="button"
                 onClick={() => setJoinOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
               >
                 <KeyRound size={13} />
                 <span>Join Code</span>
@@ -834,15 +877,11 @@ export default function BrowsePage() {
               <button
                 type="button"
                 onClick={handleCreateFreshRoom}
-                disabled={creatingRoom}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-xs font-semibold text-indigo-200 transition-colors cursor-pointer disabled:opacity-60"
+                disabled={Boolean(enteringRoom)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-100 hover:bg-blue-200 text-xs font-bold text-black tracking-wide transition-all cursor-pointer disabled:opacity-60"
               >
-                {creatingRoom ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Plus size={14} />
-                )}
-                <span>New Room</span>
+                <Plus size={14} />
+                <span>Create Room</span>
               </button>
             </div>
           </div>
@@ -850,7 +889,10 @@ export default function BrowsePage() {
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
             {roomsLoading
               ? Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="rounded-2xl border border-white/5 bg-white/[0.03] p-3 space-y-2">
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-white/5 bg-white/[0.03] p-3 space-y-2"
+                  >
                     <div className="aspect-square rounded-xl bg-white/5 animate-pulse" />
                     <div className="h-3 w-2/3 bg-white/5 rounded animate-pulse" />
                     <div className="h-2.5 w-1/2 bg-white/5 rounded animate-pulse" />
@@ -861,13 +903,10 @@ export default function BrowsePage() {
                   return (
                     <div
                       key={room.id}
-                      onClick={() => {
-                        globalPlayer.stopForRoom();
-                        router.push(`/room/${room.code}`);
-                      }}
-                      className="group relative rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] p-3 transition-all cursor-pointer"
+                      onClick={() => handleEnterRoom(room.code)}
+                      className="group relative rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] backdrop-blur-xl p-3 transition-all cursor-pointer"
                     >
-                      <div className="relative aspect-square rounded-xl overflow-hidden bg-zinc-900 mb-3">
+                      <div className="relative aspect-square rounded-xl overflow-hidden bg-white/[0.06] mb-3">
                         <ArtworkImg
                           src={room.lastTrack?.image}
                           videoId={room.lastTrack?.videoId}
@@ -875,7 +914,7 @@ export default function BrowsePage() {
                           alt={room.name}
                           className="w-full h-full object-cover"
                         />
-                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[10px] font-mono font-bold text-indigo-200 border border-white/10">
+                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[10px] font-mono font-bold text-white border border-white/15">
                           {room.code}
                         </span>
                         <button
@@ -891,10 +930,10 @@ export default function BrowsePage() {
                           <X size={14} className="text-white" />
                         </button>
                       </div>
-                      <p className="text-sm font-semibold text-white truncate">
+                      <p className="text-sm font-medium text-white truncate">
                         {room.name}
                       </p>
-                      <p className="text-xs text-zinc-400 truncate mt-0.5">
+                      <p className="text-xs text-white/50 truncate mt-0.5">
                         {room.lastTrack?.trackName
                           ? room.lastTrack.trackName
                           : `Host: ${room.hostName}`}
@@ -907,21 +946,17 @@ export default function BrowsePage() {
               <button
                 type="button"
                 onClick={handleCreateFreshRoom}
-                disabled={creatingRoom}
-                className="rounded-2xl border border-dashed border-white/20 hover:border-indigo-400/60 bg-white/[0.02] hover:bg-white/[0.05] p-3 flex flex-col items-center justify-center text-center min-h-[180px] transition-all cursor-pointer"
+                disabled={Boolean(enteringRoom)}
+                className="rounded-2xl border border-dashed border-white/25 hover:border-white/45 bg-white/[0.02] hover:bg-white/[0.05] backdrop-blur-xl p-3 flex flex-col items-center justify-center text-center min-h-[180px] transition-all cursor-pointer"
               >
-                <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mb-2 text-zinc-300">
-                  {creatingRoom ? (
-                    <Loader2 size={20} className="animate-spin" />
-                  ) : (
-                    <Plus size={22} />
-                  )}
+                <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center mb-2 text-white">
+                  <Plus size={22} />
                 </div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
+                <p className="text-xs font-semibold uppercase tracking-wider text-white">
                   Create Room
                 </p>
-                <p className="text-[11px] text-zinc-500 mt-1">
-                  Get a shareable 6-letter code
+                <p className="text-[11px] text-white/45 mt-1">
+                  Instant 6-letter code
                 </p>
               </button>
             )}
@@ -980,28 +1015,29 @@ export default function BrowsePage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[82vh] flex flex-col rounded-3xl border border-white/15 bg-zinc-950 shadow-2xl overflow-hidden"
+            className="w-full max-w-xl max-h-[82vh] flex flex-col rounded-3xl border border-white/15 bg-black/85 backdrop-blur-2xl shadow-2xl overflow-hidden"
           >
             <div className="flex items-center justify-between gap-4 p-5 border-b border-white/10">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-rose-500/80 to-indigo-600/80 overflow-hidden flex items-center justify-center shrink-0">
+                <div className="w-14 h-14 rounded-xl bg-white/10 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
                   {openPlaylist.coverImage ? (
                     <ArtworkImg
                       src={openPlaylist.coverImage}
+                      fallbackSrc="/queue/pfp.jpg"
                       alt={openPlaylist.name}
                       className="w-full h-full object-cover"
                     />
                   ) : openPlaylist.isLiked ? (
                     <Heart size={22} className="text-white fill-white" />
                   ) : (
-                    <ListMusic size={22} className="text-white" />
+                    <ListMusic size={22} className="text-white/80" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-lg font-bold text-white truncate">
+                  <h3 className="text-lg font-semibold text-white truncate">
                     {openPlaylist.name}
                   </h3>
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-xs text-white/55">
                     {playlistTracks.length}{" "}
                     {playlistTracks.length === 1 ? "song" : "songs"}
                   </p>
@@ -1011,14 +1047,14 @@ export default function BrowsePage() {
               <button
                 type="button"
                 onClick={() => setOpenPlaylist(null)}
-                className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="p-2 rounded-full text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
             {playlistTracks.length > 0 && (
-              <div className="flex items-center gap-2 px-5 py-3 border-b border-white/5 bg-white/[0.02]">
+              <div className="flex items-center gap-2 px-5 py-3 border-b border-white/10 bg-white/[0.02]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1028,7 +1064,7 @@ export default function BrowsePage() {
                     );
                     setOpenPlaylist(null);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold cursor-pointer"
                 >
                   <Play size={13} className="fill-black" />
                   <span>Play All</span>
@@ -1039,7 +1075,7 @@ export default function BrowsePage() {
                     handlePlayPlaylist(openPlaylist, true);
                     setOpenPlaylist(null);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
                 >
                   <Shuffle size={13} />
                   <span>Shuffle</span>
@@ -1049,13 +1085,13 @@ export default function BrowsePage() {
 
             <div className="flex-1 overflow-y-auto p-3 space-y-1">
               {loadingPlaylistTracks ? (
-                <div className="py-12 flex items-center justify-center gap-2 text-xs text-zinc-400">
+                <div className="py-12 flex items-center justify-center gap-2 text-xs text-white/55">
                   <Loader2 size={16} className="animate-spin" />
                   <span>Loading songs...</span>
                 </div>
               ) : playlistTracks.length === 0 ? (
                 <div className="py-12 text-center space-y-3">
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-xs text-white/55">
                     No songs in this playlist yet.
                   </p>
                   <button
@@ -1064,7 +1100,7 @@ export default function BrowsePage() {
                       setOpenPlaylist(null);
                       setSearchOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-100 hover:bg-blue-200 text-xs font-bold text-black cursor-pointer"
                   >
                     <Search size={13} />
                     <span>Find Songs</span>
@@ -1076,7 +1112,7 @@ export default function BrowsePage() {
                   return (
                     <div
                       key={`${item.videoId}-${idx}`}
-                      className="group flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-colors"
+                      className="group flex items-center gap-3 p-2 rounded-xl hover:bg-white/[0.07] transition-colors"
                     >
                       <button
                         type="button"
@@ -1089,18 +1125,20 @@ export default function BrowsePage() {
                         }}
                         className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                       >
-                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 shrink-0">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-white/10 shrink-0">
                           <ArtworkImg
                             src={item.image}
+                            videoId={item.videoId}
+                            fallbackSrc="/queue/pfp.jpg"
                             alt={item.trackName}
                             className="w-full h-full object-cover"
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-white truncate">
+                          <p className="text-xs font-medium text-white truncate">
                             {item.trackName}
                           </p>
-                          <p className="text-[11px] text-zinc-400 truncate">
+                          <p className="text-[11px] text-white/55 truncate">
                             {item.artistName}
                           </p>
                         </div>
@@ -1110,7 +1148,7 @@ export default function BrowsePage() {
                         type="button"
                         onClick={() => globalPlayer.addToQueue(trackObj)}
                         title="Add to solo queue"
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                        className="p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10 cursor-pointer"
                       >
                         <Plus size={14} />
                       </button>
@@ -1119,7 +1157,7 @@ export default function BrowsePage() {
                         type="button"
                         onClick={() => handleRemoveFromOpenPlaylist(item)}
                         title="Remove from playlist"
-                        className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-white/10 cursor-pointer"
+                        className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
                       >
                         <Trash2 size={14} />
                       </button>
@@ -1140,19 +1178,19 @@ export default function BrowsePage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl border border-white/15 bg-zinc-950 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-sm rounded-3xl border border-white/15 bg-black/85 backdrop-blur-2xl p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Join a Jam Room</h3>
+              <h3 className="text-base font-semibold text-white">Join a Jam Room</h3>
               <button
                 type="button"
                 onClick={() => setJoinOpen(false)}
-                className="p-1.5 rounded-full text-zinc-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-full text-white/60 hover:text-white cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-white/55">
               Enter or paste the 6-character room code from a friend.
             </p>
             <div className="flex justify-between gap-2">
@@ -1176,7 +1214,7 @@ export default function BrowsePage() {
                   }}
                   onPaste={handleJoinPaste}
                   aria-label={`Room code character ${index + 1}`}
-                  className="w-11 h-12 text-center text-lg font-bold rounded-xl bg-white/5 border border-white/20 text-white focus:border-indigo-400 outline-none uppercase"
+                  className="w-11 h-12 text-center text-lg font-bold rounded-xl bg-white/5 border border-white/25 text-white focus:border-white outline-none uppercase"
                 />
               ))}
             </div>
@@ -1184,7 +1222,7 @@ export default function BrowsePage() {
               type="button"
               onClick={() => handleJoin(joinCode.join(""))}
               disabled={joinCode.some((c) => !c)}
-              className="w-full py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-40"
+              className="w-full py-2.5 rounded-lg bg-blue-100 hover:bg-blue-200 text-xs font-bold tracking-wider uppercase text-black transition-all cursor-pointer disabled:opacity-40"
             >
               Join Room
             </button>

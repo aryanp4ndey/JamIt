@@ -166,7 +166,7 @@ export async function getRadioRecommendations(params: {
             videoId: item.videoId,
             name: item.title,
             artist: item.artists?.name || "",
-            thumbnail: bestThumbnail(item.thumbnails) || `https://i.ytimg.com/vi/${item.videoId}/maxresdefault.jpg`,
+            thumbnail: bestThumbnail(item.thumbnails) || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
             durationMs: (item.duration || 0) * 1000,
           };
         });

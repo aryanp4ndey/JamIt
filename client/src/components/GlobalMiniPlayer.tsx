@@ -138,7 +138,7 @@ export function GlobalMiniPlayer() {
   const handleAddToPlaylist = async (playlistId: string, playlistName: string) => {
     const res = await addTrackToPlaylist(playlistId, nowPlaying);
     setPlaylistFeedback(
-      res.duplicate ? `Already in ${playlistName}` : `Added to ${playlistName}`,
+      res.duplicate ? `Already in ${playlistName}` : `Saved to ${playlistName}`,
     );
     setShowPlaylistPicker(false);
     setTimeout(() => setPlaylistFeedback(null), 2200);
@@ -151,7 +151,7 @@ export function GlobalMiniPlayer() {
     if (created) {
       await addTrackToPlaylist(created.id, nowPlaying);
       setNewPlaylistName("");
-      setPlaylistFeedback(`Added to ${created.name}`);
+      setPlaylistFeedback(`Saved to ${created.name}`);
       setShowPlaylistPicker(false);
       setTimeout(() => setPlaylistFeedback(null), 2200);
     }
@@ -159,6 +159,16 @@ export function GlobalMiniPlayer() {
 
   return (
     <>
+      {isStartingJam && (
+        <div className="fixed inset-0 z-[70] bg-linear-to-b from-black to-blue-950 flex flex-col items-center justify-center gap-4">
+          <img src="/logo/tvlogo.svg" alt="JamIt" className="w-16 opacity-90" />
+          <div className="flex items-center gap-2.5 text-sm font-medium text-white/80">
+            <Loader2 size={16} className="animate-spin text-blue-100" />
+            <span>Creating your Jam Room...</span>
+          </div>
+        </div>
+      )}
+
       {/* Persistent Bottom Mini-Player */}
       <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-4xl">
         <div
@@ -168,22 +178,23 @@ export function GlobalMiniPlayer() {
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") setIsExpanded(true);
           }}
-          className="relative overflow-hidden rounded-2xl border border-white/15 bg-zinc-950/90 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.65)] cursor-pointer transition-all hover:border-white/25"
+          className="relative overflow-hidden rounded-2xl border border-white/15 bg-black/75 backdrop-blur-2xl shadow-[0_14px_45px_rgba(0,0,0,0.7)] cursor-pointer transition-all hover:border-white/25"
         >
-          {/* Thin top progress track */}
+          {/* Thin luminous progress bar */}
           <div className="absolute top-0 left-0 right-0 h-[2px] bg-white/10">
             <div
-              className="h-full bg-indigo-400 transition-[width] duration-200"
+              className="h-full bg-blue-100 transition-[width] duration-200"
               style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
             />
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
-            {/* Artwork + Track Metadata */}
             <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="w-11 h-11 rounded-xl overflow-hidden bg-zinc-800 shrink-0 border border-white/10">
+              <div className="w-11 h-11 rounded-xl overflow-hidden bg-white/10 shrink-0 border border-white/10">
                 <ArtworkImg
                   src={nowPlaying.image}
+                  videoId={nowPlaying.videoId}
+                  fallbackSrc="/queue/pfp.jpg"
                   alt={nowPlaying.name}
                   className="w-full h-full object-cover"
                 />
@@ -196,18 +207,17 @@ export function GlobalMiniPlayer() {
                   {autoplay && (
                     <span
                       title="Autoplay Radio enabled"
-                      className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 shrink-0"
+                      className="hidden sm:inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/10 text-white/75 shrink-0"
                     >
                       <InfinityIcon size={10} />
                       Radio
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-zinc-400 truncate">{artistText}</p>
+                <p className="text-xs text-white/55 truncate">{artistText}</p>
               </div>
             </div>
 
-            {/* Playback & Jam Controls */}
             <div
               className="flex items-center gap-1 sm:gap-2 shrink-0"
               onClick={(e) => e.stopPropagation()}
@@ -218,18 +228,18 @@ export function GlobalMiniPlayer() {
                 aria-label={isLiked ? "Unlike song" : "Like song"}
                 className={`p-2 rounded-full transition-colors cursor-pointer ${
                   isLiked
-                    ? "text-rose-400 hover:bg-white/10"
-                    : "text-zinc-400 hover:text-white hover:bg-white/10"
+                    ? "text-white hover:bg-white/10"
+                    : "text-white/55 hover:text-white hover:bg-white/10"
                 }`}
               >
-                <Heart size={17} className={isLiked ? "fill-rose-400" : ""} />
+                <Heart size={17} className={isLiked ? "fill-white" : ""} />
               </button>
 
               <button
                 type="button"
                 onClick={skipBack}
                 aria-label="Previous track"
-                className="hidden sm:inline-flex p-2 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="hidden sm:inline-flex p-2 rounded-full text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <SkipBack size={17} />
               </button>
@@ -253,7 +263,7 @@ export function GlobalMiniPlayer() {
                 type="button"
                 onClick={skipNext}
                 aria-label="Next track"
-                className="p-2 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-2 rounded-full text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <SkipForward size={17} />
               </button>
@@ -262,22 +272,22 @@ export function GlobalMiniPlayer() {
                 type="button"
                 onClick={() => startJamFromSolo()}
                 disabled={isStartingJam}
-                title="Turn this solo session into a live Jam Room with friends"
-                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/90 hover:bg-indigo-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                title="Create a synced Jam Room with this session"
+                className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-100 text-black hover:bg-blue-200 text-xs font-bold tracking-wide transition-colors cursor-pointer disabled:opacity-60"
               >
                 {isStartingJam ? (
                   <Loader2 size={13} className="animate-spin" />
                 ) : (
                   <Users size={13} />
                 )}
-                <span>Start a Jam</span>
+                <span>Start Jam</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsExpanded(true)}
                 aria-label="Expand player"
-                className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-2 rounded-full text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <ChevronUp size={18} />
               </button>
@@ -286,7 +296,7 @@ export function GlobalMiniPlayer() {
         </div>
       </div>
 
-      {/* Expanded Solo Now Playing Drawer */}
+      {/* Expanded Solo Player — Matches Room Stage Aesthetic */}
       {isExpanded && (
         <div
           style={getRoomThemeVars("purple")}
@@ -297,172 +307,22 @@ export function GlobalMiniPlayer() {
             <RoomBackground isPlaying={playing} trackImage={nowPlaying.image} />
           </div>
 
-          {/* Header */}
-          <div className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-8 py-3 border-b border-white/10 bg-black/25 backdrop-blur-md shrink-0">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsExpanded(false)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 transition-colors cursor-pointer"
-                aria-label="Collapse player"
-              >
-                <ChevronDown size={18} />
-              </button>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-indigo-300">
-                  Solo Listening
-                </p>
-                <p className="text-[11px] text-zinc-400">
-                  {autoplay ? "Autoplay Radio On" : "Manual Queue"}
-                  {hasSleepTimer ? ` · Sleep ${sleepLabel}` : ""}
-                </p>
-              </div>
-            </div>
+          {/* Subtle Floating Minimize Pill (top-left) */}
+          <button
+            type="button"
+            onClick={() => setIsExpanded(false)}
+            aria-label="Minimize player"
+            title="Minimize to Home"
+            className="fixed top-4 left-4 z-30 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 backdrop-blur-xl text-white flex items-center justify-center transition-all cursor-pointer shadow-lg"
+          >
+            <ChevronDown size={18} />
+          </button>
 
-            <div className="flex items-center gap-2 relative">
-              {playlistFeedback && (
-                <span className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 rounded-full">
-                  <Check size={12} />
-                  {playlistFeedback}
-                </span>
-              )}
-
-              {/* Add to Playlist Popover */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPlaylistPicker((p) => !p);
-                    setShowSleepMenu(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 transition-colors cursor-pointer"
-                >
-                  <ListPlus size={14} />
-                  <span className="hidden sm:inline">Save to Playlist</span>
-                </button>
-
-                {showPlaylistPicker && (
-                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-zinc-900 border border-white/15 shadow-2xl p-3 z-50">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-semibold text-zinc-200">
-                        Add to Playlist
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowPlaylistPicker(false)}
-                        className="text-zinc-400 hover:text-white"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                    <div className="max-h-40 overflow-y-auto space-y-1 mb-2">
-                      {customPlaylists.length === 0 ? (
-                        <p className="text-xs text-zinc-500 py-2 text-center">
-                          No custom playlists yet
-                        </p>
-                      ) : (
-                        customPlaylists.map((pl) => (
-                          <button
-                            key={pl.id}
-                            type="button"
-                            onClick={() => handleAddToPlaylist(pl.id, pl.name)}
-                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 text-left cursor-pointer"
-                          >
-                            <span className="truncate">{pl.name}</span>
-                            <span className="text-[10px] text-zinc-400 shrink-0 ml-2">
-                              {pl.trackCount}
-                            </span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                    <form onSubmit={handleCreateAndAdd} className="flex gap-1.5 pt-2 border-t border-white/10">
-                      <input
-                        type="text"
-                        value={newPlaylistName}
-                        onChange={(e) => setNewPlaylistName(e.target.value)}
-                        placeholder="New playlist..."
-                        className="flex-1 min-w-0 bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-xs text-white outline-none focus:border-indigo-400"
-                      />
-                      <button
-                        type="submit"
-                        className="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-pointer"
-                      >
-                        Create
-                      </button>
-                    </form>
-                  </div>
-                )}
-              </div>
-
-              {/* Sleep Timer Popover */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSleepMenu((s) => !s);
-                    setShowPlaylistPicker(false);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                    hasSleepTimer
-                      ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-200"
-                      : "bg-white/5 hover:bg-white/10 border-white/10 text-zinc-200"
-                  }`}
-                >
-                  <Moon size={14} />
-                  <span>{sleepLabel}</span>
-                </button>
-
-                {showSleepMenu && (
-                  <div className="absolute right-0 mt-2 w-48 rounded-2xl bg-zinc-900 border border-white/15 shadow-2xl p-2 z-50 space-y-1">
-                    <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                      Sleep Timer
-                    </p>
-                    {[
-                      { label: "Off", value: null as null },
-                      { label: "15 minutes", value: 15 },
-                      { label: "30 minutes", value: 30 },
-                      { label: "60 minutes", value: 60 },
-                      { label: "End of track", value: "end_of_track" as const },
-                    ].map((opt) => (
-                      <button
-                        key={String(opt.value)}
-                        type="button"
-                        onClick={() => {
-                          setSleepTimer(opt.value);
-                          setShowSleepMenu(false);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Start a Jam CTA */}
-              <button
-                type="button"
-                onClick={() => startJamFromSolo()}
-                disabled={isStartingJam}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {isStartingJam ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Users size={14} />
-                )}
-                <span>Start a Jam</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Main Content */}
-          <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-0 sm:p-6 overflow-hidden">
-            <div className="mx-auto flex flex-col sm:flex-row gap-0 sm:gap-4 w-full max-w-5xl h-full sm:h-[90%] max-sm:overflow-y-auto sm:overflow-hidden min-h-0">
-              {/* Left: SquarePlayer */}
-              <aside className="w-full sm:w-[54%] sm:h-full shrink-0 min-h-[500px] sm:min-h-0 max-sm:rounded-none sm:rounded-3xl max-sm:border-0 sm:border sm:border-white/10 bg-white/5 backdrop-blur-2xl shadow-[0_0_50px_rgba(0,0,0,0.65)] overflow-hidden relative flex">
+          {/* Centered Floating Two-Panel Stage */}
+          <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center sm:p-6 overflow-hidden">
+            <div className="mx-auto flex flex-col sm:flex-row gap-0 sm:gap-3 h-full sm:h-[82%] w-[55%] max-2xl:w-[62%] max-xl:w-[clamp(1rem,120vh,500rem)] max-lg:w-[92%] max-sm:w-full max-sm:overflow-y-auto sm:overflow-hidden min-h-0">
+              {/* Left Panel: Exact Room SquarePlayer */}
+              <aside className="w-full sm:w-[55%] h-full lg:h-full shrink-0 min-h-125 sm:min-h-0 max-sm:rounded-none sm:rounded-3xl max-sm:border-0 sm:border sm:border-white/10 bg-white/5 backdrop-blur-2xl filter drop-shadow-[0_0_40px_rgba(0,0,0,1)] sm:drop-shadow-[0_0_60px_rgba(0,0,0,1)] overflow-visible relative flex sm:before:absolute sm:before:inset-0 sm:before:rounded-3xl sm:before:pointer-events-none sm:before:bg-linear-to-b sm:before:from-white/4 sm:before:to-transparent">
                 <SquarePlayer
                   track={nowPlaying}
                   activeVideoId={activeVideoId}
@@ -485,202 +345,341 @@ export function GlobalMiniPlayer() {
                 />
               </aside>
 
-              {/* Right: Queue, Autoplay & Recent */}
-              <aside className="flex-1 min-w-0 w-full sm:w-[46%] sm:h-full min-h-[340px] sm:min-h-0 max-sm:rounded-none sm:rounded-3xl max-sm:border-0 sm:border sm:border-white/10 bg-white/5 backdrop-blur-2xl shadow-[0_0_50px_rgba(0,0,0,0.55)] p-4 flex flex-col overflow-hidden">
-              {/* Controls bar */}
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
-                <div className="flex items-center gap-1 bg-white/5 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setRightTab("queue")}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                      rightTab === "queue"
-                        ? "bg-indigo-500 text-white"
-                        : "text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    Up Next ({queue.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRightTab("recent")}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                      rightTab === "recent"
-                        ? "bg-indigo-500 text-white"
-                        : "text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    Recent ({recentTracks.length})
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={toggleAutoplay}
-                    title={autoplay ? "Autoplay Radio On" : "Autoplay Radio Off"}
-                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                      autoplay
-                        ? "bg-indigo-500/20 text-indigo-300 border border-indigo-400/40"
-                        : "text-zinc-400 hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    <InfinityIcon size={13} />
-                    <span>Auto</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={toggleShuffle}
-                    title="Shuffle"
-                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                      shuffleEnabled
-                        ? "bg-indigo-500/20 text-indigo-300"
-                        : "text-zinc-400 hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    <Shuffle size={14} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={cycleRepeat}
-                    title={repeatMode === "all" ? "Repeat Queue On" : "Repeat Off"}
-                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                      repeatMode === "all"
-                        ? "bg-indigo-500/20 text-indigo-300"
-                        : "text-zinc-400 hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    <Repeat size={14} />
-                  </button>
-
-                  {rightTab === "queue" && queue.length > 0 && (
+              {/* Right Panel: Room-Matched Glass Queue & Solo Controls */}
+              <aside className="flex-1 min-w-0 w-full sm:w-[45%] h-full lg:h-full shrink-0 min-h-95 sm:min-h-0 max-sm:rounded-none sm:rounded-3xl max-sm:border-0 sm:border-2 sm:border-white/8 bg-white/5 backdrop-blur-2xl filter drop-shadow-[0_0_40px_rgba(0,0,0,1)] sm:drop-shadow-[0_0_60px_rgba(0,0,0,0.6)] overflow-hidden flex flex-col p-3.5 sm:p-4 sm:before:absolute sm:before:inset-0 sm:before:rounded-3xl sm:before:pointer-events-none sm:before:bg-gradient-to-b sm:before:from-white/[0.04] sm:before:to-transparent relative">
+                {/* Row 1: Queue / Recent Segmented Pill + Audio Controls */}
+                <div className="relative z-10 flex items-center gap-1.5 pb-2.5">
+                  <div className="flex items-center gap-1 bg-white/10 rounded-lg p-0.5">
                     <button
                       type="button"
-                      onClick={clearQueue}
-                      title="Clear Queue"
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-white/5 transition-colors cursor-pointer"
+                      onClick={() => setRightTab("queue")}
+                      className={`px-2.5 py-1 rounded-md text-xs sm:text-sm font-medium transition-all cursor-pointer ${
+                        rightTab === "queue"
+                          ? "bg-white text-black"
+                          : "text-white/75 hover:text-white"
+                      }`}
                     >
-                      <Trash2 size={14} />
+                      Queue ({queue.length})
                     </button>
-                  )}
-                </div>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => setRightTab("recent")}
+                      className={`px-2.5 py-1 rounded-md text-xs sm:text-sm font-medium transition-all cursor-pointer ${
+                        rightTab === "recent"
+                          ? "bg-white text-black"
+                          : "text-white/75 hover:text-white"
+                      }`}
+                    >
+                      Recent{recentTracks.length > 0 ? ` (${recentTracks.length})` : ""}
+                    </button>
+                  </div>
 
-              {/* List Body */}
-              <div className="flex-1 overflow-y-auto pt-3 space-y-1.5">
-                {rightTab === "queue" ? (
-                  queue.length === 0 ? (
-                    <div className="py-14 text-center text-zinc-500 text-xs flex flex-col items-center gap-2">
-                      {isRadioLoading ? (
-                        <>
-                          <Loader2 size={20} className="animate-spin text-indigo-400" />
-                          <span>Finding similar vibes for Autoplay Radio...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Music2 size={22} className="text-zinc-600" />
-                          <span>
-                            {autoplay
-                              ? "Autoplay Radio will pick the next song"
-                              : "Queue is empty"}
+                  <div className="ml-auto flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={toggleAutoplay}
+                      title={autoplay ? "Autoplay Radio: ON" : "Autoplay Radio: OFF"}
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg backdrop-blur-md transition-all cursor-pointer ${
+                        autoplay
+                          ? "bg-white text-black shadow-sm"
+                          : "bg-white/20 text-white hover:bg-white/30"
+                      }`}
+                    >
+                      <InfinityIcon size={17} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={toggleShuffle}
+                      title="Shuffle Queue"
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg backdrop-blur-md transition-all cursor-pointer ${
+                        shuffleEnabled
+                          ? "bg-white text-black shadow-sm"
+                          : "bg-white/20 text-white hover:bg-white/30"
+                      }`}
+                    >
+                      <Shuffle size={16} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={cycleRepeat}
+                      title={repeatMode === "all" ? "Repeat Queue: ON" : "Repeat Queue: OFF"}
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg backdrop-blur-md transition-all cursor-pointer ${
+                        repeatMode === "all"
+                          ? "bg-white text-black shadow-sm"
+                          : "bg-white/20 text-white hover:bg-white/30"
+                      }`}
+                    >
+                      <Repeat size={16} />
+                    </button>
+
+                    {rightTab === "queue" && queue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearQueue}
+                        title="Clear Queue"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20 hover:bg-red-500/70 text-white backdrop-blur-md transition-all cursor-pointer"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 2: Utility Bar — Save to Playlist, Sleep Timer, Start Jam */}
+                <div className="relative z-20 flex items-center gap-2 pb-3 mb-1 border-b border-white/10">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPlaylistPicker((p) => !p);
+                        setShowSleepMenu(false);
+                      }}
+                      className="flex h-8 px-2.5 gap-1.5 items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-md text-xs font-medium text-white transition-all cursor-pointer"
+                    >
+                      <ListPlus size={14} />
+                      <span>Save</span>
+                    </button>
+
+                    {showPlaylistPicker && (
+                      <div className="absolute left-0 mt-2 w-64 rounded-2xl bg-black/85 backdrop-blur-2xl border border-white/15 shadow-2xl p-3 z-50">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-xs font-semibold text-white">
+                            Add to Playlist
                           </span>
-                        </>
-                      )}
+                          <button
+                            type="button"
+                            onClick={() => setShowPlaylistPicker(false)}
+                            className="text-white/60 hover:text-white cursor-pointer"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                        <div className="max-h-40 overflow-y-auto space-y-1 mb-2">
+                          {customPlaylists.length === 0 ? (
+                            <p className="text-xs text-white/50 py-2 text-center">
+                              No custom playlists yet
+                            </p>
+                          ) : (
+                            customPlaylists.map((pl) => (
+                              <button
+                                key={pl.id}
+                                type="button"
+                                onClick={() => handleAddToPlaylist(pl.id, pl.name)}
+                                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-white/90 hover:bg-white/15 text-left cursor-pointer"
+                              >
+                                <span className="truncate">{pl.name}</span>
+                                <span className="text-[10px] text-white/50 shrink-0 ml-2">
+                                  {pl.trackCount}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                        <form
+                          onSubmit={handleCreateAndAdd}
+                          className="flex gap-1.5 pt-2 border-t border-white/10"
+                        >
+                          <input
+                            type="text"
+                            value={newPlaylistName}
+                            onChange={(e) => setNewPlaylistName(e.target.value)}
+                            placeholder="New playlist..."
+                            className="flex-1 min-w-0 bg-white/10 border border-white/15 rounded-lg px-2 py-1 text-xs text-white placeholder:text-white/40 outline-none focus:border-white/40"
+                          />
+                          <button
+                            type="submit"
+                            className="px-2.5 py-1 rounded-lg bg-blue-100 hover:bg-blue-200 text-xs font-bold text-black cursor-pointer"
+                          >
+                            Create
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSleepMenu((s) => !s);
+                        setShowPlaylistPicker(false);
+                      }}
+                      className={`flex h-8 px-2.5 gap-1.5 items-center justify-center rounded-lg backdrop-blur-md text-xs font-medium transition-all cursor-pointer ${
+                        hasSleepTimer
+                          ? "bg-white text-black"
+                          : "bg-white/15 hover:bg-white/25 text-white"
+                      }`}
+                    >
+                      <Moon size={13} />
+                      <span>{sleepLabel}</span>
+                    </button>
+
+                    {showSleepMenu && (
+                      <div className="absolute left-0 mt-2 w-44 rounded-2xl bg-black/85 backdrop-blur-2xl border border-white/15 shadow-2xl p-2 z-50 space-y-1">
+                        {[
+                          { label: "Off", value: null as null },
+                          { label: "15 minutes", value: 15 },
+                          { label: "30 minutes", value: 30 },
+                          { label: "60 minutes", value: 60 },
+                          { label: "End of track", value: "end_of_track" as const },
+                        ].map((opt) => (
+                          <button
+                            key={String(opt.value)}
+                            type="button"
+                            onClick={() => {
+                              setSleepTimer(opt.value);
+                              setShowSleepMenu(false);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-white/90 hover:bg-white/15 cursor-pointer"
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {playlistFeedback && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-white bg-white/15 px-2 py-1 rounded-lg">
+                      <Check size={11} />
+                      {playlistFeedback}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => startJamFromSolo()}
+                    disabled={isStartingJam}
+                    className="ml-auto inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-blue-100 hover:bg-blue-200 text-black text-xs font-bold tracking-wide transition-all cursor-pointer disabled:opacity-60 shadow-sm"
+                  >
+                    {isStartingJam ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Users size={13} />
+                    )}
+                    <span>Start Jam</span>
+                  </button>
+                </div>
+
+                {/* Inner Scrollable Track List */}
+                <div className="relative z-10 flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
+                  {rightTab === "queue" ? (
+                    queue.length === 0 ? (
+                      <div className="py-14 text-center text-white/50 text-xs flex flex-col items-center gap-2">
+                        {isRadioLoading ? (
+                          <>
+                            <Loader2 size={20} className="animate-spin text-white/80" />
+                            <span>Finding similar tracks...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Music2 size={22} className="text-white/40" />
+                            <span>
+                              {autoplay
+                                ? "Autoplay Radio will queue next"
+                                : "Queue is empty"}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      queue.map((item, idx) => (
+                        <div
+                          key={`${item.videoId}-${idx}`}
+                          className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-white/[0.08] transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => playTrack(item)}
+                            className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <div className="w-11 h-11 rounded-lg overflow-hidden bg-white/10 shrink-0">
+                              <ArtworkImg
+                                src={item.image}
+                                videoId={item.videoId}
+                                fallbackSrc="/queue/pfp.jpg"
+                                alt={item.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs sm:text-sm font-medium text-white truncate">
+                                {item.name}
+                              </p>
+                              <p className="text-[11px] text-white/55 truncate">
+                                {item.artists?.map((a) => a.name).join(", ") || "Unknown"}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFromQueue(item.id || item.videoId)}
+                            title="Remove from queue"
+                            className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))
+                    )
+                  ) : recentTracks.length === 0 ? (
+                    <div className="py-14 text-center text-white/50 text-xs">
+                      Songs you play solo will show up here
                     </div>
                   ) : (
-                    queue.map((item, idx) => (
-                      <div
-                        key={`${item.videoId}-${idx}`}
-                        className="group flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => playTrack(item)}
-                          className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                    recentTracks.map((recent) => {
+                      const track = asTrackFromRecent(recent) as Track | null;
+                      if (!track) return null;
+                      return (
+                        <div
+                          key={`${recent.videoId}-${recent.playedAt}`}
+                          className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-white/[0.08] transition-colors"
                         >
-                          <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 shrink-0">
-                            <ArtworkImg
-                              src={item.image}
-                              alt={item.name}
-                              className="w-full h-full object-cover"
+                          <button
+                            type="button"
+                            onClick={() => playTrack(track)}
+                            className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <div className="w-11 h-11 rounded-lg overflow-hidden bg-white/10 shrink-0">
+                              <ArtworkImg
+                                src={recent.image}
+                                videoId={recent.videoId}
+                                fallbackSrc="/queue/pfp.jpg"
+                                alt={recent.trackName}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs sm:text-sm font-medium text-white truncate">
+                                {recent.trackName}
+                              </p>
+                              <p className="text-[11px] text-white/55 truncate">
+                                {recent.artistName}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleLike(track)}
+                            className="p-1.5 rounded-lg text-white/55 hover:text-white cursor-pointer"
+                          >
+                            <Heart
+                              size={15}
+                              className={
+                                likedTrackIds.has(recent.videoId)
+                                  ? "fill-white text-white"
+                                  : ""
+                              }
                             />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-white truncate">
-                              {item.name}
-                            </p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {item.artists?.map((a) => a.name).join(", ") || "Unknown"}
-                            </p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeFromQueue(item.id || item.videoId)}
-                          title="Remove from queue"
-                          className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 transition-all cursor-pointer"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    ))
-                  )
-                ) : recentTracks.length === 0 ? (
-                  <div className="py-14 text-center text-zinc-500 text-xs">
-                    Songs you play solo will show up here
-                  </div>
-                ) : (
-                  recentTracks.map((recent) => {
-                    const track = asTrackFromRecent(recent) as Track | null;
-                    if (!track) return null;
-                    return (
-                      <div
-                        key={`${recent.videoId}-${recent.playedAt}`}
-                        className="flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => playTrack(track)}
-                          className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
-                        >
-                          <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 shrink-0">
-                            <ArtworkImg
-                              src={recent.image}
-                              alt={recent.trackName}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-white truncate">
-                              {recent.trackName}
-                            </p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {recent.artistName}
-                            </p>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleLike(track)}
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 cursor-pointer"
-                        >
-                          <Heart
-                            size={14}
-                            className={
-                              likedTrackIds.has(recent.videoId)
-                                ? "fill-rose-400 text-rose-400"
-                                : ""
-                            }
-                          />
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </aside>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </aside>
             </div>
           </div>
         </div>
