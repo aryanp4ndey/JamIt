@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
 
 const procs = [
   spawn("npm", ["run", "dev:single"], {
@@ -13,12 +13,24 @@ const procs = [
   }),
 ];
 
+let shuttingDown = false;
 function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
   for (const p of procs) {
-    if (!p.killed) p.kill();
+    if (!p.pid || p.killed) continue;
+    try {
+      if (process.platform === "win32") {
+        execSync(`taskkill /PID ${p.pid} /T /F`, { stdio: "ignore" });
+      } else {
+        p.kill("SIGTERM");
+      }
+    } catch {}
   }
   process.exit(0);
 }
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+process.on("exit", shutdown);
