@@ -78,6 +78,26 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  experimental: {
+    webpackMemoryOptimizations: true,
+  },
+  webpack(config, { dev }) {
+    if (dev && process.env.JAMIT_LOW_MEM === "1") {
+      config.devtool = false;
+      config.watchOptions = {
+        ...config.watchOptions,
+        aggregateTimeout: 500,
+        ignored: [
+          "**/node_modules/**",
+          "**/.git/**",
+          "**/.next/**",
+          "**/public/*.mp4",
+          "**/public/*.gif",
+        ],
+      };
+    }
+    return config;
+  },
 };
 
 export default nextConfig;
