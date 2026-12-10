@@ -42,7 +42,10 @@ function setCached(key: string, value: CachedImage) {
 function isAllowedArtworkUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === "https:" && ALLOWED_HOSTS.has(parsed.hostname);
+    return (
+      parsed.protocol === "https:" &&
+      (ALLOWED_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith(".spotifycdn.com"))
+    );
   } catch {
     return false;
   }

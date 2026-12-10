@@ -20,6 +20,7 @@ import { createReadStream, statSync, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import { checkRateLimit } from "./lib/ratelimit.js";
 import { getLyrics } from "./lib/lyrics.js";
+import { getDynamicVibeMixes, getVibeMixTracks } from "./lib/spotifyMixes.js";
 
 
 const audioCache = new Map<string, { cdnUrl: string; fetchedAt: number }>();
@@ -650,6 +651,37 @@ app.get("/api/radio", async (c) => {
     image: r.thumbnail || "",
   }));
 
+  return c.json({ tracks });
+});
+
+app.get("/api/vibes", async (c) => {
+  const payload = await verifyAuth(c);
+  if (!payload) return c.json({ error: "Unauthorized" }, 401);
+
+  const ip = c.req.header("x-forwarded-for") ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  const rl = await checkRateLimit(`vibes:${ip}`, 60);
+  if (!rl.success) {
+    return c.json({ error: "rate_limited", retryAfter: rl.reset }, 429);
+  }
+
+  const mixes = await getDynamicVibeMixes();
+  return c.json({ mixes });
+});
+
+app.get("/api/vibes/:id/tracks", async (c) => {
+  const payload = await verifyAuth(c);
+  if (!payload) return c.json({ error: "Unauthorized" }, 401);
+
+  const genreId = c.req.param("id");
+  const spotifyId = c.req.query("spotifyId")?.trim() || undefined;
+
+  const ip = c.req.header("x-forwarded-for") ?? c.req.header("cf-connecting-ip") ?? "unknown";
+  const rl = await checkRateLimit(`vibe-tracks:${ip}`, 30);
+  if (!rl.success) {
+    return c.json({ error: "rate_limited", retryAfter: rl.reset }, 429);
+  }
+
+  const tracks = await getVibeMixTracks(genreId, spotifyId);
   return c.json({ tracks });
 });
 

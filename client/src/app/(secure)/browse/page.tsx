@@ -56,42 +56,70 @@ interface RoomInfo {
   lastTrack?: LastTrack | null;
 }
 
-const VIBE_MIXES = [
+interface VibeMixSummary {
+  id: string;
+  genreLabel: string;
+  spotifyId: string;
+  title: string;
+  subtitle: string;
+  coverImage: string;
+  fallbackQuery: string;
+}
+
+const DEFAULT_VIBE_MIXES: VibeMixSummary[] = [
   {
     id: "lofi",
-    title: "Late Night Lo-Fi",
-    subtitle: "Warm beats & mellow chill",
-    query: "lofi chill beats to relax",
+    genreLabel: "Lo-Fi",
+    spotifyId: "37i9dQZF1DWWQRwui0ExPn",
+    title: "lofi beats",
+    subtitle: "Chill beats to relax & unwind",
+    coverImage: "",
+    fallbackQuery: "lofi chill beats to relax",
   },
   {
     id: "bollywood",
-    title: "Bollywood Chill",
-    subtitle: "Acoustic Hindi & soulful hits",
-    query: "arijit singh chill acoustic hits",
+    genreLabel: "Bollywood",
+    spotifyId: "37i9dQZF1DX0XUfTFmNBRM",
+    title: "Hot Hits Hindi",
+    subtitle: "Hottest Hindi tracks right now",
+    coverImage: "",
+    fallbackQuery: "hot hits hindi bollywood",
   },
   {
     id: "pop",
-    title: "Pop Hits",
-    subtitle: "Chart toppers right now",
-    query: "top pop hits 2025",
+    genreLabel: "Pop",
+    spotifyId: "37i9dQZF1DXcBWIGoYBM5M",
+    title: "Today's Top Hits",
+    subtitle: "The biggest pop songs right now",
+    coverImage: "",
+    fallbackQuery: "todays top pop hits",
   },
   {
     id: "hiphop",
-    title: "Hip-Hop Energy",
-    subtitle: "Heavy bass & clean bounce",
-    query: "hip hop rap hits",
+    genreLabel: "Hip-Hop",
+    spotifyId: "37i9dQZF1DX0XUsuxWHRQd",
+    title: "RapCaviar",
+    subtitle: "New hip-hop heat & anthems",
+    coverImage: "",
+    fallbackQuery: "hip hop rap hits",
   },
   {
     id: "focus",
-    title: "Focus & Flow",
-    subtitle: "Ambient instrumental deep work",
-    query: "ambient instrumental focus music",
+    genreLabel: "Focus",
+    spotifyId: "37i9dQZF1DWZeKCadgRdKQ",
+    title: "Deep Focus",
+    subtitle: "Ambient & post-rock instrumental",
+    coverImage: "",
+    fallbackQuery: "deep focus ambient instrumental music",
   },
   {
     id: "indie",
-    title: "Indie Acoustics",
-    subtitle: "Guitars, vocals & warm vibes",
-    query: "indie acoustic chill",
+    genreLabel: "Indie",
+    spotifyId: "37i9dQZF1DXdbXrPNafg9d",
+    title: "All New Indie",
+    subtitle: "Fresh indie & alternative vibes",
+    coverImage: "",
+    fallbackQuery: "indie chill alternative music",
   },
 ];
 
@@ -198,6 +226,7 @@ export default function BrowsePage() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [enteringRoom, setEnteringRoom] = useState<string | null>(null);
+  const [vibeMixes, setVibeMixes] = useState<VibeMixSummary[]>(DEFAULT_VIBE_MIXES);
   const [loadingVibeId, setLoadingVibeId] = useState<string | null>(null);
 
   // New playlist inline form
@@ -238,6 +267,27 @@ export default function BrowsePage() {
       router.prefetch("/room/_");
     }
   }, [user, router]);
+
+  // Fetch dynamic Spotify editorial playlists & covers for Quick Vibes
+  useEffect(() => {
+    if (authLoading || !user) return;
+    const token = localStorage.getItem("jamit_token");
+    if (!token) return;
+    let cancelled = false;
+    fetch(`${API_URL}/api/vibes`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.mixes) && data.mixes.length > 0) {
+          setVibeMixes(data.mixes);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user]);
 
   // Global keyboard shortcut `/` or Cmd/Ctrl+K opens SearchOverlay
   useEffect(() => {
@@ -379,13 +429,29 @@ export default function BrowsePage() {
     } catch {}
   };
 
-  const handlePlayVibe = async (vibe: (typeof VIBE_MIXES)[number]) => {
+  const handlePlayVibe = async (vibe: VibeMixSummary) => {
     if (loadingVibeId) return;
     setLoadingVibeId(vibe.id);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(vibe.query)}`);
-      const data = await res.json();
-      const tracks: Track[] = Array.isArray(data.tracks) ? data.tracks : [];
+      const token = localStorage.getItem("jamit_token");
+      let tracks: Track[] = [];
+      if (token) {
+        const res = await fetch(
+          `${API_URL}/api/vibes/${encodeURIComponent(vibe.id)}/tracks?spotifyId=${encodeURIComponent(vibe.spotifyId)}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.tracks)) tracks = data.tracks;
+        }
+      }
+      if (tracks.length === 0) {
+        const fallbackRes = await fetch(
+          `/api/search?q=${encodeURIComponent(vibe.fallbackQuery)}`,
+        );
+        const fallbackData = await fallbackRes.json();
+        tracks = Array.isArray(fallbackData.tracks) ? fallbackData.tracks : [];
+      }
       if (tracks.length > 0) {
         globalPlayer.playQueue(tracks, 0);
       }
@@ -553,11 +619,24 @@ export default function BrowsePage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Card 1: Jump Back In / Active Solo Session */}
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-xl p-5 flex items-center gap-4">
+            {/* Card 1: Jump Back In / Active Solo Session — Adaptive Album Ambient Color */}
+            <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-white/[0.04] backdrop-blur-xl p-5 flex items-center gap-4">
+              {heroTrack && (
+                <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
+                  <ArtworkImg
+                    src={heroTrack.image}
+                    videoId={heroTrack.videoId}
+                    fallbackSrc="/queue/pfp.jpg"
+                    alt=""
+                    className="w-full h-full object-cover scale-150 blur-[44px] saturate-[2.4] brightness-[0.65] transition-all duration-700"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/50 to-black/35" />
+                </div>
+              )}
+
               {heroTrack ? (
-                <>
-                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-white/10 shrink-0 border border-white/10 shadow-xl">
+                <div className="relative z-10 flex items-center gap-4 w-full">
+                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-white/10 shrink-0 border border-white/15 shadow-2xl">
                     <ArtworkImg
                       src={heroTrack.image}
                       videoId={heroTrack.videoId}
@@ -567,14 +646,14 @@ export default function BrowsePage() {
                     />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/75">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/15 backdrop-blur-md text-white/90">
                       <Radio size={10} />
                       {globalPlayer.nowPlaying ? "Playing Solo" : "Jump Back In"}
                     </span>
                     <h2 className="text-base sm:text-lg font-semibold text-white truncate">
                       {heroTrack.name}
                     </h2>
-                    <p className="text-xs text-white/55 truncate">
+                    <p className="text-xs text-white/65 truncate">
                       {heroTrack.artists?.map((a) => a.name).join(", ") || "Unknown"}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1.5">
@@ -587,7 +666,7 @@ export default function BrowsePage() {
                             globalPlayer.resumeSnapshot();
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold transition-all cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold transition-all cursor-pointer shadow-lg"
                       >
                         <Play size={13} className="fill-black" />
                         <span>
@@ -602,16 +681,16 @@ export default function BrowsePage() {
                         type="button"
                         onClick={handleStartJam}
                         disabled={Boolean(enteringRoom) || globalPlayer.isStartingJam}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/15 text-xs font-medium text-white transition-all cursor-pointer"
                       >
                         <Users size={13} />
                         <span>Invite Friends</span>
                       </button>
                     </div>
                   </div>
-                </>
+                </div>
               ) : (
-                <div className="flex items-center justify-between gap-4 w-full py-1">
+                <div className="relative z-10 flex items-center justify-between gap-4 w-full py-1">
                   <div className="space-y-1.5">
                     <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/75">
                       <Sparkles size={10} />
@@ -636,73 +715,67 @@ export default function BrowsePage() {
               )}
             </div>
 
-            {/* Card 2: Liked Songs */}
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] backdrop-blur-xl p-5 flex items-center gap-4">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center shrink-0 shadow-xl overflow-hidden">
-                {likedPlaylist?.coverImage ? (
-                  <ArtworkImg
-                    src={likedPlaylist.coverImage}
-                    fallbackSrc="/queue/pfp.jpg"
-                    alt="Liked Songs"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Heart size={28} className="text-white/80 fill-white/80" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/75">
-                  Collection
-                </span>
-                <h2 className="text-base sm:text-lg font-semibold text-white truncate">
-                  Liked Songs
-                </h2>
-                <p className="text-xs text-white/55">
-                  {likedPlaylist?.trackCount ?? likedTrackIds.size}{" "}
-                  {(likedPlaylist?.trackCount ?? likedTrackIds.size) === 1 ? "song" : "songs"}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      likedPlaylist
-                        ? handlePlayPlaylist(likedPlaylist, false)
-                        : setSearchOpen(true)
-                    }
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold transition-all cursor-pointer"
-                  >
-                    <Play size={13} className="fill-black" />
-                    <span>Play</span>
-                  </button>
-                  {likedPlaylist && (
+            {/* Card 2: Liked Songs — Iconic Gradient Cover + Warm Matching Bloom */}
+            <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-white/[0.04] backdrop-blur-xl p-5 flex items-center gap-4">
+              <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(circle_at_18%_50%,rgba(109,40,217,0.34),transparent_68%)] z-0" />
+              <div className="relative z-10 flex items-center gap-4 w-full">
+                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-gradient-to-br from-[#450af5] via-[#6d28d9] to-[#a78bfa] ring-1 ring-white/25 shadow-[0_8px_28px_rgba(109,40,217,0.45)] flex items-center justify-center shrink-0 overflow-hidden">
+                  <Heart size={32} className="text-white fill-white drop-shadow-[0_2px_10px_rgba(255,255,255,0.4)]" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/15 text-white/85">
+                    Collection
+                  </span>
+                  <h2 className="text-base sm:text-lg font-semibold text-white truncate">
+                    Liked Songs
+                  </h2>
+                  <p className="text-xs text-white/60">
+                    {likedPlaylist?.trackCount ?? likedTrackIds.size}{" "}
+                    {(likedPlaylist?.trackCount ?? likedTrackIds.size) === 1 ? "song" : "songs"}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5">
                     <button
                       type="button"
-                      onClick={() => handleOpenPlaylistModal(likedPlaylist)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
+                      onClick={() =>
+                        likedPlaylist
+                          ? handlePlayPlaylist(likedPlaylist, false)
+                          : setSearchOpen(true)
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black hover:bg-white/90 text-xs font-bold transition-all cursor-pointer shadow-lg"
                     >
-                      <ListMusic size={13} />
-                      <span>View Songs</span>
+                      <Play size={13} className="fill-black" />
+                      <span>Play</span>
                     </button>
-                  )}
+                    {likedPlaylist && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPlaylistModal(likedPlaylist)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/15 text-xs font-medium text-white transition-all cursor-pointer"
+                      >
+                        <ListMusic size={13} />
+                        <span>View Songs</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Quick Vibe Mixes (Calm Obsidian Glass Editorial Cards) */}
+        {/* Quick Vibe Mixes — Live Rotating Spotify Editorial Playlists */}
         <section className="space-y-3.5">
           <div>
             <h2 className="text-base sm:text-lg font-semibold text-white">
               Quick Vibe Mixes
             </h2>
             <p className="text-xs text-white/50">
-              Instant mixes with continuous Autoplay Radio
+              Curated Spotify genre playlists synced with Autoplay Radio
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            {VIBE_MIXES.map((vibe) => {
+          <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory -mx-4 px-4 pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-6 sm:gap-4 sm:mx-0 sm:px-0 sm:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {vibeMixes.map((vibe) => {
               const busy = loadingVibeId === vibe.id;
               return (
                 <button
@@ -710,21 +783,49 @@ export default function BrowsePage() {
                   type="button"
                   onClick={() => handlePlayVibe(vibe)}
                   disabled={Boolean(loadingVibeId)}
-                  className="group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] backdrop-blur-xl p-4 text-left transition-all hover:border-white/20 hover:-translate-y-0.5 cursor-pointer disabled:opacity-60"
+                  className="group text-left shrink-0 w-[42vw] min-w-[144px] max-w-[172px] snap-start sm:w-auto sm:min-w-0 sm:max-w-none cursor-pointer disabled:opacity-70 focus:outline-none"
                 >
-                  <div className="flex items-center justify-between mb-6">
-                    <span className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center group-hover:bg-blue-100 group-hover:text-black transition-all">
+                  <div className="relative aspect-square rounded-2xl overflow-hidden bg-white/[0.06] border border-white/10 group-hover:border-white/25 shadow-xl transition-all duration-300">
+                    {vibe.coverImage ? (
+                      <ArtworkImg
+                        src={vibe.coverImage}
+                        fallbackSrc="/queue/pfp.jpg"
+                        alt={vibe.title}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-white/10 via-white/[0.04] to-transparent animate-pulse flex items-center justify-center">
+                        <Music2 size={28} className="text-white/25" />
+                      </div>
+                    )}
+
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent pointer-events-none" />
+
+                    {/* Genre chip top-left */}
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-semibold uppercase tracking-wider text-white/85">
+                      {vibe.genreLabel}
+                    </span>
+
+                    {/* Hover Play Button (desktop) / Tap Play Badge (mobile) */}
+                    <span
+                      className={`absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-blue-100 hover:bg-blue-200 text-black flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.65)] transition-all duration-200 ${
+                        busy
+                          ? "opacity-100 translate-y-0"
+                          : "opacity-95 sm:opacity-0 sm:translate-y-2 sm:group-hover:opacity-100 sm:group-hover:translate-y-0 sm:group-focus-visible:opacity-100 sm:group-focus-visible:translate-y-0"
+                      }`}
+                    >
                       {busy ? (
-                        <Loader2 size={15} className="animate-spin" />
+                        <Loader2 size={16} className="animate-spin" />
                       ) : (
-                        <Play size={15} className="fill-current ml-0.5" />
+                        <Play size={16} className="fill-black ml-0.5" />
                       )}
                     </span>
                   </div>
-                  <p className="text-sm font-semibold text-white leading-snug">
+
+                  <p className="mt-2.5 text-xs sm:text-sm font-semibold text-white truncate">
                     {vibe.title}
                   </p>
-                  <p className="text-[11px] text-white/50 mt-1 line-clamp-2">
+                  <p className="text-[11px] text-white/50 truncate mt-0.5">
                     {vibe.subtitle}
                   </p>
                 </button>
@@ -1019,16 +1120,22 @@ export default function BrowsePage() {
           >
             <div className="flex items-center justify-between gap-4 p-5 border-b border-white/10">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-14 h-14 rounded-xl bg-white/10 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-                  {openPlaylist.coverImage ? (
+                <div
+                  className={`w-14 h-14 rounded-xl border border-white/15 overflow-hidden flex items-center justify-center shrink-0 ${
+                    openPlaylist.isLiked
+                      ? "bg-gradient-to-br from-[#450af5] via-[#6d28d9] to-[#a78bfa]"
+                      : "bg-white/10"
+                  }`}
+                >
+                  {openPlaylist.isLiked ? (
+                    <Heart size={22} className="text-white fill-white" />
+                  ) : openPlaylist.coverImage ? (
                     <ArtworkImg
                       src={openPlaylist.coverImage}
                       fallbackSrc="/queue/pfp.jpg"
                       alt={openPlaylist.name}
                       className="w-full h-full object-cover"
                     />
-                  ) : openPlaylist.isLiked ? (
-                    <Heart size={22} className="text-white fill-white" />
                   ) : (
                     <ListMusic size={22} className="text-white/80" />
                   )}

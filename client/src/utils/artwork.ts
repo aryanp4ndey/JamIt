@@ -30,7 +30,10 @@ export function getArtworkSrc(
 
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" && PROXY_HOSTS.has(parsed.hostname)) {
+    if (
+      parsed.protocol === "https:" &&
+      (PROXY_HOSTS.has(parsed.hostname) || parsed.hostname.endsWith(".spotifycdn.com"))
+    ) {
       const params = new URLSearchParams({ url: trimmed });
       if (validYtId) params.set("v", validYtId);
       return `/api/artwork?${params.toString()}`;
