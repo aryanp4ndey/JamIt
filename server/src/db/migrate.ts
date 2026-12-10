@@ -8,7 +8,10 @@ import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { mkdirSync } from "node:fs";
 
-const dbUrl = process.env.DATABASE_URL || "pglite://./.pglite";
+const dbUrl =
+  process.env.DATABASE_URL_UNPOOLED ||
+  process.env.DATABASE_URL ||
+  "pglite://./.pglite";
 const isPglite = !dbUrl.startsWith("postgres://") && !dbUrl.startsWith("postgresql://");
 
 async function main() {
