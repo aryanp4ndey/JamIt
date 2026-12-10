@@ -25,6 +25,7 @@ import {
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { SquarePlayer } from "@/components/Player/ui/SquarePlayer";
+import { RoomBackground } from "@/components/Player/ui/RoomBackground";
 import { ArtworkImg } from "@/components/ArtworkImg";
 import { getRoomThemeVars, asTrackFromRecent } from "@/utils/roomHelpers";
 import { Track } from "@/utils/types";
@@ -107,11 +108,16 @@ export function GlobalMiniPlayer() {
       setShowPlaylistPicker(false);
       return;
     }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsExpanded(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [isExpanded, setIsExpanded]);
 
   if (isInRoom || !nowPlaying) {
@@ -284,10 +290,15 @@ export function GlobalMiniPlayer() {
       {isExpanded && (
         <div
           style={getRoomThemeVars("purple")}
-          className="fixed inset-0 z-50 bg-[#050508]/95 backdrop-blur-2xl flex flex-col overflow-y-auto"
+          className="fixed inset-0 z-50 h-dvh w-full bg-black overflow-hidden overscroll-none flex flex-col"
         >
+          {/* Adaptive Album Art Ambient Background */}
+          <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+            <RoomBackground isPlaying={playing} trackImage={nowPlaying.image} />
+          </div>
+
           {/* Header */}
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-8 py-4 border-b border-white/10 shrink-0">
+          <div className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-8 py-3 border-b border-white/10 bg-black/25 backdrop-blur-md shrink-0">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -448,10 +459,10 @@ export function GlobalMiniPlayer() {
           </div>
 
           {/* Main Content */}
-          <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left: SquarePlayer */}
-            <div className="lg:col-span-7 flex flex-col items-center">
-              <div className="w-full max-w-md">
+          <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-0 sm:p-6 overflow-hidden">
+            <div className="mx-auto flex flex-col sm:flex-row gap-0 sm:gap-4 w-full max-w-5xl h-full sm:h-[90%] max-sm:overflow-y-auto sm:overflow-hidden min-h-0">
+              {/* Left: SquarePlayer */}
+              <aside className="w-full sm:w-[54%] sm:h-full shrink-0 min-h-[500px] sm:min-h-0 max-sm:rounded-none sm:rounded-3xl max-sm:border-0 sm:border sm:border-white/10 bg-white/5 backdrop-blur-2xl shadow-[0_0_50px_rgba(0,0,0,0.65)] overflow-hidden relative flex">
                 <SquarePlayer
                   track={nowPlaying}
                   activeVideoId={activeVideoId}
@@ -472,11 +483,10 @@ export function GlobalMiniPlayer() {
                   crossfadeSec={crossfadeSec}
                   onCycleCrossfade={cycleCrossfade}
                 />
-              </div>
-            </div>
+              </aside>
 
-            {/* Right: Queue, Autoplay & Recent */}
-            <div className="lg:col-span-5 rounded-3xl border border-white/10 bg-[#0D0D14]/90 p-4 flex flex-col max-h-[620px]">
+              {/* Right: Queue, Autoplay & Recent */}
+              <aside className="flex-1 min-w-0 w-full sm:w-[46%] sm:h-full min-h-[340px] sm:min-h-0 max-sm:rounded-none sm:rounded-3xl max-sm:border-0 sm:border sm:border-white/10 bg-white/5 backdrop-blur-2xl shadow-[0_0_50px_rgba(0,0,0,0.55)] p-4 flex flex-col overflow-hidden">
               {/* Controls bar */}
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-1 bg-white/5 p-1 rounded-xl">
@@ -670,6 +680,7 @@ export function GlobalMiniPlayer() {
                   })
                 )}
               </div>
+            </aside>
             </div>
           </div>
         </div>
