@@ -163,7 +163,7 @@ export function SearchOverlay({
       <div
         ref={overlayRef}
         onClick={handleBackdropClick}
-        className={`fixed inset-0 z-[61] flex items-center justify-center px-4 transition-all duration-300 ${
+        className={`fixed inset-0 z-[61] safe-area-top safe-area-bottom flex items-start sm:items-center justify-center px-4 pt-5 sm:pt-0 transition-all duration-300 ${
           isOpen
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0"
@@ -187,7 +187,7 @@ export function SearchOverlay({
               onChange={(e) => onSearchInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Search by title, artist or album..."
-              className="w-full bg-transparent text-sm text-white/90 outline-none placeholder:text-white/80"
+              className="w-full bg-transparent text-base sm:text-sm text-white/90 outline-none placeholder:text-white/80"
             />
             {isSearching && (
               <Loader2
@@ -195,17 +195,25 @@ export function SearchOverlay({
                 className="shrink-0 animate-spin text-white/60"
               />
             )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close search"
+              className="sm:hidden shrink-0 p-1 rounded-full text-white/70 hover:text-white"
+            >
+              <X size={18} />
+            </button>
           </div>
 
           <div
             className={`overflow-hidden rounded-b-xl border-x border-b border-white/10 bg-black/40 shadow-2xl backdrop-blur-3xl transition-all duration-500 ${
               showResults || showEmpty
-                ? "max-h-[65vh] opacity-100"
+                ? "max-h-[55dvh] sm:max-h-[65vh] opacity-100"
                 : "max-h-0 opacity-0"
             }`}
           >
             {showResults && (
-              <div className="flex flex-col max-h-[65vh]">
+              <div className="flex flex-col max-h-[55dvh] sm:max-h-[65vh]">
                 <ScrollArea className="flex-1">
                   {!isSearching && searchError && (
                     <div className="py-8 text-center text-sm text-red-400/70">

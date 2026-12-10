@@ -170,7 +170,7 @@ export function GlobalMiniPlayer() {
       )}
 
       {/* Persistent Bottom Mini-Player */}
-      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-4xl">
+      <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-4xl">
         <div
           onClick={() => setIsExpanded(true)}
           role="button"
@@ -300,7 +300,7 @@ export function GlobalMiniPlayer() {
       {isExpanded && (
         <div
           style={getRoomThemeVars("purple")}
-          className="fixed inset-0 z-50 h-dvh w-full bg-black overflow-hidden overscroll-none flex flex-col"
+          className="fixed inset-0 z-50 h-dvh w-full bg-black overflow-hidden overscroll-none flex flex-col safe-area-top safe-area-bottom"
         >
           {/* Adaptive Album Art Ambient Background */}
           <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
@@ -313,7 +313,7 @@ export function GlobalMiniPlayer() {
             onClick={() => setIsExpanded(false)}
             aria-label="Minimize player"
             title="Minimize to Home"
-            className="fixed top-4 left-4 z-30 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 backdrop-blur-xl text-white flex items-center justify-center transition-all cursor-pointer shadow-lg"
+            className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-[calc(1rem+env(safe-area-inset-left,0px))] z-30 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 backdrop-blur-xl text-white flex items-center justify-center transition-all cursor-pointer shadow-lg"
           >
             <ChevronDown size={18} />
           </button>

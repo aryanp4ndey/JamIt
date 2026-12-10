@@ -542,61 +542,77 @@ export default function BrowsePage() {
         </div>
       )}
 
-      {/* Quiet Arc-style Sticky Command Header */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-black/45 backdrop-blur-2xl">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <img src="/logo/tvlogo.svg" alt="JamIt" className="w-12 sm:w-14" />
-            {user?.isGuest && (
-              <span className="hidden sm:inline-flex text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/70 border border-white/10">
-                Guest
+      {/* Quiet Arc-style Sticky Command Header — iOS Dynamic Island Safe Area Aware */}
+      <header className="sticky top-0 z-30 safe-area-top safe-area-left safe-area-right border-b border-white/[0.08] bg-black/55 backdrop-blur-2xl">
+        <div className="max-w-6xl mx-auto px-4 sm:px-8">
+          <div className="h-14 sm:h-16 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <img src="/logo/tvlogo.svg" alt="JamIt" className="w-12 sm:w-14" />
+              {user?.isGuest && (
+                <span className="hidden sm:inline-flex text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-white/70 border border-white/10">
+                  Guest
+                </span>
+              )}
+            </div>
+
+            {/* Desktop/Tablet Inline Search Command Bar */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="hidden sm:flex flex-1 max-w-md items-center gap-2.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-left text-sm text-white/60 transition-all cursor-pointer"
+            >
+              <Search size={15} className="text-white/55 shrink-0" />
+              <span className="truncate flex-1">
+                Search songs, artists, albums...
               </span>
-            )}
+              <kbd className="hidden md:inline-block text-[10px] font-mono text-white/50 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
+                /
+              </kbd>
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setJoinOpen(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
+              >
+                <KeyRound size={14} />
+                <span>Join Code</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleStartJam}
+                disabled={Boolean(enteringRoom) || globalPlayer.isStartingJam}
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-blue-100 text-black hover:bg-blue-200 text-xs font-bold tracking-wide shadow-[0_0_20px_rgba(255,255,255,0.12)] transition-all cursor-pointer disabled:opacity-60"
+              >
+                <Users size={14} />
+                <span className="hidden sm:inline">Start Jam</span>
+                <span className="sm:hidden">Start Jam</span>
+              </button>
+
+              <Profile size="md" />
+            </div>
           </div>
 
-          {/* Search Command Bar */}
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="flex-1 max-w-md flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-left text-xs sm:text-sm text-white/60 transition-all cursor-pointer"
-          >
-            <Search size={15} className="text-white/55 shrink-0" />
-            <span className="truncate flex-1">
-              Search songs, artists, albums...
-            </span>
-            <kbd className="hidden md:inline-block text-[10px] font-mono text-white/50 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
-              /
-            </kbd>
-          </button>
-
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Mobile Full-Width Search Bar cleanly below header row & Dynamic Island */}
+          <div className="sm:hidden pb-3 pt-0.5">
             <button
               type="button"
-              onClick={() => setJoinOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-all cursor-pointer"
+              onClick={() => setSearchOpen(true)}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-white/[0.08] active:bg-white/[0.14] border border-white/10 text-left text-sm text-white/65 transition-all"
             >
-              <KeyRound size={14} />
-              <span>Join Code</span>
+              <Search size={16} className="text-white/60 shrink-0" />
+              <span className="truncate flex-1">
+                Search songs, artists, albums...
+              </span>
             </button>
-
-            <button
-              type="button"
-              onClick={handleStartJam}
-              disabled={Boolean(enteringRoom) || globalPlayer.isStartingJam}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-100 text-black hover:bg-blue-200 text-xs font-bold tracking-wide shadow-[0_0_20px_rgba(255,255,255,0.12)] transition-all cursor-pointer disabled:opacity-60"
-            >
-              <Users size={14} />
-              <span className="hidden sm:inline">Start Jam</span>
-              <span className="sm:hidden">Jam</span>
-            </button>
-
-            <Profile size="md" />
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-7 pb-32 space-y-10">
+      <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-6 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] space-y-10">
         {/* Hero Greeting + Personal Cards */}
         <section className="space-y-4">
           <div className="flex items-end justify-between gap-4">
