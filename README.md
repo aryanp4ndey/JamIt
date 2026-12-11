@@ -1,6 +1,6 @@
 # JamIt
 
-Real-time collaborative music rooms and solo streaming PWA — synced playback with NTP RTT telemetry, equal-power Web Audio crossfade, live room reactions, persistent listening stats, and dual-source audio resolution.
+Real-time collaborative music rooms and solo streaming PWA — synced playback with NTP RTT telemetry, equal-power audio crossfade, live room reactions, persistent listening stats, and dual-source audio resolution.
 
 [![CI](https://github.com/aryanp4ndey/JamIt/actions/workflows/ci.yml/badge.svg)](https://github.com/aryanp4ndey/JamIt/actions/workflows/ci.yml)
 
@@ -12,7 +12,7 @@ Real-time collaborative music rooms and solo streaming PWA — synced playback w
 flowchart LR
     subgraph Client["Client PWA (Next.js 16 · React 19 · Tailwind v4)"]
         UI["Browse / Room / Profile UI"]
-        Player["Global Player + Web Audio Crossfade Engine"]
+        Player["Global Player + Dual-Element Crossfade"]
         WSClient["Room WebSocket Client (clock_sync + reactions)"]
         PWA["Service Worker + MediaSession API"]
     end
@@ -56,11 +56,30 @@ flowchart LR
 ## Engineering Highlights
 
 - **Authoritative Timeline & NTP Clock Telemetry (`clock_sync`):** Server maintains authoritative room timeline checkpoints (`currentPosition`, `pausedDurationMs`) across play, pause, seek, and track transitions. Connected peers perform WebSocket round-trip clock pings and display live connection latency (`Synced · Xms`).
-- **Equal-Power Web Audio Crossfade:** Dual `HTMLAudioElement` pipelines routed through Web Audio `GainNode` cosine/sine curves (`crossfadeSec`) with pre-resolution, inactive element preloading, and `AbortController` guards to prevent overlaps or playback races on manual skips.
+- **Equal-Power Dual-Element Crossfade:** Dual `HTMLAudioElement` pipelines using equal-power `cos` / `sin` gain curves (`crossfadeSec`) with pre-resolution, inactive element preloading, and `AbortController` guards to deliver smooth transitions without Web Audio background suspension on iOS/Android.
 - **Strict Multi-Source Audio Resolution:** Scores candidate studio streams on JioSaavn using title normalization, unwanted version-tag filtering (mashup/slowed/remix protection), artist-overlap matching, and 3s duration bounds — falling back seamlessly to YouTube audio streams via an `Accept-Ranges` HTTP proxy (`/api/audio/:videoId`).
 - **Solo-to-Room Continuity (`seedRoomState`):** Users can browse, queue curated Spotify Quick Vibe Mixes (`/api/vibes`), and listen with continuous YouTube Music Autoplay Radio (`/api/radio`), then launch a live synced Jam Room pre-seeded with their active track and queue in one click.
 - **Listening Analytics & Live Room Reactions:** Records qualifying plays (>5s) to PostgreSQL `listening_history` (`/api/stats/play`, `/api/stats/summary`) for cross-device Recent Plays and Top Tracks/Artists insights, alongside rate-capped real-time emoji reactions over WebSockets (`reaction:send` / `room:reaction`).
 - **Installable PWA & Background Playback:** Configured with `manifest.json` shortcuts, iOS safe-area alignment, MediaSession lock-screen metadata/controls, and Android TWA verification support (`assetlinks.json`).
+
+---
+
+## Capacity & Scaling Profile
+
+Realistic capacity for JamIt's current architecture across free-tier hosting vs. dedicated single-node deployment:
+
+| Dimension | Current Free Tier (`Vercel Hobby` + `Render Free` + `Neon Free` + `Upstash Free`) | Dedicated Single Node (`Render Standard` 1 vCPU / 2 GB + `Neon Launch` + `Upstash PAYG`) | Bottleneck & Scaling Path |
+| :--- | :--- | :--- | :--- |
+| **Concurrent Listeners & Jam Rooms** | **~50 – 150 concurrent** | **~500 – 1,500 concurrent** (proxied audio) · **~2,000 – 4,000+** (with direct CDN playback) | Node `ws` connections & in-memory `RoomManager` — add Redis Pub/Sub to scale horizontally across instances. |
+| **Registered Users & Listening History** | **~10K – 50K users** / **~1.5M – 2M plays** (~500 MB–1 GB Neon free storage) | **100K+ users** / **10M+ plays** (usage-based storage & compute) | Postgres row writes stay small (~200–300B/play); Neon connection pooler handles concurrency. |
+| **Streamed Songs / Month** | Limited by **Render outbound bandwidth** when proxying audio through `/api/audio/:videoId` (~5–8 MB/song) | Scales with bandwidth budget (or **millions/mo** if streaming CORS-enabled JioSaavn CDN audio directly to clients) | Offloading `/api/audio/:videoId` bytes to direct CDN or an edge relay eliminates origin bandwidth pressure. |
+| **API Rate & Sync Overhead** | **500K Upstash Redis cmds/mo** (~100K–125K rate-limited checks; fails open if exceeded) | Scales cleanly on Pay-As-You-Go ($0.20 / 100K commands) | Enforces sliding-window limits (`30–60 req/min` per IP on `/api/search`, `/api/resolve`, `/api/radio`, `/api/vibes`, `/api/lyrics`). |
+| **Cold Starts** | ~30–60s after 15 min idle (Render Free + Neon scale-to-zero) | **Always-on / 0s cold start** on API; optional disabled scale-to-zero on Neon | Eliminated immediately on paid compute tiers. |
+
+### Key Scaling Levers
+1. **Direct CDN Audio + Proxy Fallback:** Returning CORS-compatible JioSaavn CDN streams (`Access-Control-Allow-Origin: *`, `HTTP 206` Range) directly to clients cuts Render origin bandwidth from ~8 MB/song to ~2 KB/resolve (~3,000–4,000x reduction), leaving `/api/audio/:videoId` strictly as a fallback for YouTube streams and downloads.
+2. **Distributed WebSocket Rooms:** Moving `advanceTimers` and `room:*` broadcasts onto Redis Pub/Sub enables multi-instance horizontal scaling beyond a single Node heap.
+3. **Shared Upstream Cache:** Moving per-process `audioCache`, `/api/radio`, and `/api/lyrics` caches into Redis reduces duplicate calls to YouTube Music and JioSaavn across active users.
 
 ---
 
