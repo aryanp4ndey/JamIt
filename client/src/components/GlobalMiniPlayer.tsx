@@ -93,7 +93,20 @@ export function GlobalMiniPlayer() {
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [playlistFeedback, setPlaylistFeedback] = useState<string | null>(null);
+  const [showAndroidBatteryTip, setShowAndroidBatteryTip] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const isAndroid = /android/i.test(navigator.userAgent);
+    const isStandalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      document.referrer.startsWith("android-app://");
+    const dismissed = localStorage.getItem("jamit_android_battery_tip_dismissed") === "1";
+    if (isAndroid && isStandalone && !dismissed) {
+      setShowAndroidBatteryTip(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (!sleepTimerEndAt) return;
@@ -171,6 +184,27 @@ export function GlobalMiniPlayer() {
 
       {/* Persistent Bottom Mini-Player */}
       <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-4xl">
+        {showAndroidBatteryTip && (
+          <div className="mb-2 flex items-center justify-between gap-2.5 rounded-xl border border-blue-200/20 bg-black/85 backdrop-blur-xl px-3.5 py-2 text-xs text-white/80 shadow-lg">
+            <span>
+              <strong className="text-blue-200 font-semibold">Samsung / Android tip:</strong>{" "}
+              For nonstop lock-screen play, set App Info → Battery → <strong className="text-white">Unrestricted</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAndroidBatteryTip(false);
+                try {
+                  localStorage.setItem("jamit_android_battery_tip_dismissed", "1");
+                } catch {}
+              }}
+              aria-label="Dismiss background playback tip"
+              className="p-1 rounded-full text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
         <div
           onClick={() => setIsExpanded(true)}
           role="button"

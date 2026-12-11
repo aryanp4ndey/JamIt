@@ -114,6 +114,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
 
   const resolvedUrlsRef = useRef(new Map<string, string>());
   const resolvedTimestampsRef = useRef(new Map<string, number>());
+  const fallbackUrlsRef = useRef(new Map<string, string>());
   const resolvedYoutubeRef = useRef(new Set<string>());
   const crossfadeArmedRef = useRef(false);
   const crossfadeFromRef = useRef<{ audio: HTMLAudioElement; sec: number } | null>(null);
@@ -149,6 +150,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   }, []);
 
   const startYTRef = useRef<(videoId: string, startTime: number) => void>(() => {});
+  const startAudioRef = useRef<(url: string, startTime: number) => void>(() => {});
 
   const startKeepalive = useCallback(() => {
     const ka = keepaliveRef.current;
@@ -201,6 +203,15 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       el.onerror = guard(() => {
         el.pause();
         const vid = lastVideoIdRef.current;
+        const fallbackRel = vid ? fallbackUrlsRef.current.get(vid) : undefined;
+        if (vid && fallbackRel) {
+          fallbackUrlsRef.current.delete(vid);
+          resolvedUrlsRef.current.set(vid, fallbackRel);
+          resolvedTimestampsRef.current.set(vid, Date.now());
+          const resumeAt = el.currentTime > 0.5 ? el.currentTime : currentTimeRef.current;
+          startAudioRef.current(fallbackRel, resumeAt);
+          return;
+        }
         if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid) && !resolvedYoutubeRef.current.has(vid)) {
           resolvedYoutubeRef.current.add(vid);
           resolvedUrlsRef.current.delete(vid);
@@ -534,6 +545,33 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     crossfadeFromRef.current = null;
     isCrossfadingRef.current = false;
 
+    const inactiveSlot = activeAudioRef.current === "a" ? "b" : "a";
+    const inactiveEl = inactiveSlot === "a" ? audioRef.current : audio2Ref.current;
+    const prevActiveEl = getActiveAudio();
+    if (inactiveEl && inactiveEl.src === streamingUrl && inactiveEl.readyState >= 2) {
+      if (prevActiveEl && prevActiveEl !== inactiveEl) {
+        try {
+          prevActiveEl.pause();
+          prevActiveEl.removeAttribute("src");
+          prevActiveEl.load();
+        } catch {}
+      }
+      activeAudioRef.current = inactiveSlot;
+      inactiveEl.muted = false;
+      inactiveEl.preload = "auto";
+      inactiveEl.volume = getTargetVolume();
+      if (startTime > 0 && Math.abs(inactiveEl.currentTime - startTime) > 0.5) {
+        inactiveEl.currentTime = startTime;
+      }
+      if (configRef.current.isPlaying) {
+        safePlay(inactiveEl)?.then(() => startAudioProgress(lastVideoIdRef.current ?? ""));
+      } else {
+        startAudioProgress(lastVideoIdRef.current ?? "");
+      }
+      abortCountRef.current = 0;
+      return;
+    }
+
     const target = getActiveAudio();
     if (!target) { return; }
     target.muted = false;
@@ -558,6 +596,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     }
     abortCountRef.current = 0;
   }, [safePlay, cleanupCurrentAudio, cancelCrossfade]);
+  startAudioRef.current = startAudio;
 
   // ── Audio progress polling ──
   const startAudioProgress = useCallback((expectedVideoId: string) => {
@@ -684,6 +723,9 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
                 .then((result) => {
                   if (lastVideoIdRef.current !== ytVideoId) { return; }
                   if (result.audioUrl) {
+                    if (result.fallbackAudioUrl) {
+                      fallbackUrlsRef.current.set(videoId, result.fallbackAudioUrl);
+                    }
                     youtubeErrorRef.current = false;
                     endedSentRef.current = false;
                     startAudio(result.audioUrl, startTime);
@@ -811,6 +853,11 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         if (result.audioUrl) {
           resolvedUrlsRef.current.set(videoId, result.audioUrl);
           resolvedTimestampsRef.current.set(videoId, Date.now());
+          if (result.fallbackAudioUrl) {
+            fallbackUrlsRef.current.set(videoId, result.fallbackAudioUrl);
+          } else {
+            fallbackUrlsRef.current.delete(videoId);
+          }
           startAudio(result.audioUrl, cfg1.pendingStartTimeRef.current);
         } else {
           resolvedYoutubeRef.current.add(videoId);
@@ -1007,6 +1054,11 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       if (result.audioUrl) {
         resolvedUrlsRef.current.set(track.videoId, result.audioUrl);
         resolvedTimestampsRef.current.set(track.videoId, Date.now());
+        if (result.fallbackAudioUrl) {
+          fallbackUrlsRef.current.set(track.videoId, result.fallbackAudioUrl);
+        } else {
+          fallbackUrlsRef.current.delete(track.videoId);
+        }
         preloadAudioData(result.audioUrl);
       }
     }).catch(() => {});

@@ -270,9 +270,15 @@ app.post("/api/resolve", async (c) => {
   const isNumericId = /^\d+$/.test(body.videoId);
   const isYouTubeId = /^[a-zA-Z0-9_-]{11}$/.test(body.videoId);
 
-  function cacheAndReturn(cdnUrl: string, resolvedSource: string) {
+  function cacheAndReturn(cdnUrl: string, resolvedSource: string, directCdn = false) {
     audioCache.set(body.videoId!, { cdnUrl, fetchedAt: Date.now() });
-    return c.json({ source: resolvedSource, videoId: body.videoId, audioUrl: `/api/audio/${body.videoId}` });
+    const proxyUrl = `/api/audio/${body.videoId}`;
+    return c.json({
+      source: resolvedSource,
+      videoId: body.videoId,
+      audioUrl: directCdn ? cdnUrl : proxyUrl,
+      ...(directCdn ? { fallbackAudioUrl: proxyUrl } : {}),
+    });
   }
 
   let jioResult: { url: string; source: string; videoId: string } | null = null;
@@ -286,7 +292,7 @@ app.post("/api/resolve", async (c) => {
   }
 
   if (jioResult?.url) {
-    return cacheAndReturn(jioResult.url, "jiosaavn");
+    return cacheAndReturn(jioResult.url, "jiosaavn", true);
   }
 
   if (isYouTubeId) {

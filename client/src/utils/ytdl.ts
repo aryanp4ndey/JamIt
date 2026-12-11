@@ -35,7 +35,7 @@ export async function resolveTrackSource(
   duration?: number,
   source?: string,
   signal?: AbortSignal,
-): Promise<{ source: string; audioUrl?: string; videoId: string; image?: string }> {
+): Promise<{ source: string; audioUrl?: string; fallbackAudioUrl?: string; videoId: string; image?: string }> {
   return withLimit(async () => {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -62,6 +62,7 @@ export async function resolveTrackSource(
         return {
           source: data.source ?? "youtube",
           audioUrl: data.audioUrl,
+          fallbackAudioUrl: data.fallbackAudioUrl,
           videoId: data.videoId,
           image: data.image,
         };
