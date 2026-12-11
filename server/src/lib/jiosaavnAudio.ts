@@ -1,5 +1,12 @@
 import CryptoJS from "crypto-js";
-import { normalizeStr, isDurationMatchMs, upscaleJioImage } from "./matching.js";
+import {
+  normalizeStr,
+  isDurationMatchMs,
+  upscaleJioImage,
+  sanitizeArtistHint,
+  isArtistMatch,
+  isStrictTitleMatch,
+} from "./matching.js";
 
 const JIOSAAVN_DES_KEY = "38346591";
 const SEARCH_BASE = "https://www.jiosaavn.com/api.php";
@@ -54,7 +61,18 @@ function getBestQualityUrl(encryptedUrl: string, has320: boolean): string {
   return baseUrl;
 }
 
-async function searchJioSaavn(query: string): Promise<JioSong | null> {
+function extractRawArtists(raw: any): string {
+  if (!raw) return "";
+  const direct = raw.primary_artists || raw.singers || raw.music;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  const primaryList = raw.more_info?.artistMap?.primary_artists;
+  if (Array.isArray(primaryList) && primaryList.length > 0) {
+    return primaryList.map((a: any) => a?.name).filter(Boolean).join(", ");
+  }
+  return "";
+}
+
+async function searchJioSaavn(query: string): Promise<JioSong[]> {
   const url = new URL(SEARCH_BASE);
   url.searchParams.set("__call", "search.getResults");
   url.searchParams.set("_format", "json");
@@ -72,22 +90,19 @@ async function searchJioSaavn(query: string): Promise<JioSong | null> {
     signal: AbortSignal.timeout(8000),
   });
 
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const data = await res.json();
   const results: any[] = data?.results ?? [];
-  if (results.length === 0) return null;
-
-  const raw = results[0];
-  return {
-    id: raw.id,
+  return results.map((raw: any) => ({
+    id: raw.id || "",
     title: raw.song || raw.title || "",
     album: raw.album || "",
-    artists: raw.primary_artists || raw.singers || raw.music || "",
+    artists: extractRawArtists(raw),
     image: upscaleJioImage(raw.image || ""),
     duration: Number(raw.duration) || 0,
     has320: raw["320kbps"] === "true" || raw["320kbps"] === true,
     encryptedUrl: raw.encrypted_media_url || "",
-  };
+  }));
 }
 
 async function getSongDetails(id: string): Promise<JioSong | null> {
@@ -125,14 +140,13 @@ async function getSongDetails(id: string): Promise<JioSong | null> {
 
 function normalizeQuery(name: string, artists?: string): string {
   let q = name.trim();
-  if (artists?.trim()) q += ` ${artists.trim().split(",")[0].trim()}`;
+  const cleanArtist = sanitizeArtistHint(artists);
+  if (cleanArtist) q += ` ${cleanArtist.split(",")[0].trim()}`;
   return q.toLowerCase().replace(/\(.*?\)/g, "").replace(/\[.*?\]/g, "").trim();
 }
 
 function isJioMatch(title: string, expectedTitle: string): boolean {
-  const a = normalizeStr(title);
-  const b = normalizeStr(expectedTitle);
-  return a.includes(b) || b.includes(a);
+  return isStrictTitleMatch(title, expectedTitle);
 }
 
 export async function searchJioSaavnResults(query: string): Promise<JioSearchTrack[]> {
@@ -194,6 +208,14 @@ function isDurationMatch(actualSec: number, expectedMs: number | undefined): boo
   return isDurationMatchMs(actualSec * 1000, expectedMs);
 }
 
+function scoreCandidate(song: JioSong, expectedTitle: string, cleanArtist: string): number {
+  let score = 0;
+  if (normalizeStr(song.title) === normalizeStr(expectedTitle)) score += 4;
+  if (cleanArtist && isArtistMatch(song.artists, cleanArtist)) score += 3;
+  if (song.has320) score += 1;
+  return score;
+}
+
 export async function resolveJioSaavn(
   videoId: string,
   name: string,
@@ -201,27 +223,43 @@ export async function resolveJioSaavn(
   expectedDuration?: number,
 ): Promise<ResolveResult | null> {
   try {
-    const query = normalizeQuery(name, artists);
+    const cleanArtist = sanitizeArtistHint(artists);
+    const isYouTubeId = /^[a-zA-Z0-9_-]{11}$/.test(videoId);
+    // Without an artist hint on a YouTube-backed track, avoid guessing by title alone.
+    if (!cleanArtist && isYouTubeId) return null;
+
+    const query = normalizeQuery(name, cleanArtist);
     if (!query) return null;
 
-    const song = await searchJioSaavn(query);
-    if (!song?.encryptedUrl) return null;
+    const candidates = await searchJioSaavn(query);
+    if (candidates.length === 0) return null;
 
-    if (!isJioMatch(song.title, name)) return null;
+    const matching = candidates
+      .filter(
+        (song) =>
+          isJioMatch(song.title, name) &&
+          (!cleanArtist || !song.artists || isArtistMatch(song.artists, cleanArtist)),
+      )
+      .sort((a, b) => scoreCandidate(b, name, cleanArtist) - scoreCandidate(a, name, cleanArtist));
 
-    if (song.id) {
-      const details = await getSongDetails(song.id);
-      if (details?.encryptedUrl) {
-        if (!isDurationMatch(details.duration, expectedDuration)) return null;
-        const url = getBestQualityUrl(details.encryptedUrl, details.has320);
+    for (const song of matching.slice(0, 3)) {
+      if (song.id) {
+        const details = await getSongDetails(song.id);
+        if (details?.encryptedUrl) {
+          if (!isJioMatch(details.title, name)) continue;
+          if (cleanArtist && !isArtistMatch(details.artists || song.artists, cleanArtist)) continue;
+          if (!isDurationMatch(details.duration, expectedDuration)) continue;
+          const url = getBestQualityUrl(details.encryptedUrl, details.has320);
+          if (url) return { url, source: "jiosaavn", videoId };
+        }
+      }
+
+      if (song.encryptedUrl && (!cleanArtist || isArtistMatch(song.artists, cleanArtist))) {
+        if (!isDurationMatch(song.duration, expectedDuration)) continue;
+        const url = getBestQualityUrl(song.encryptedUrl, song.has320);
         if (url) return { url, source: "jiosaavn", videoId };
       }
     }
-
-    if (!isDurationMatch(song.duration, expectedDuration)) return null;
-
-    const url = getBestQualityUrl(song.encryptedUrl, song.has320);
-    if (url) return { url, source: "jiosaavn", videoId };
 
     return null;
   } catch (err) {

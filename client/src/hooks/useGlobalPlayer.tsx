@@ -20,6 +20,7 @@ import {
   saveSoloSnapshot,
   type SoloPlayerSnapshot,
 } from "@/lib/guestStorage";
+import { recordListeningPlay } from "@/lib/statsTracker";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -161,6 +162,35 @@ export function GlobalPlayerProvider({
       }
     }
     setHydrated(true);
+    // Hydrate cross-device play history for signed-in users
+    if (!isGuestActive()) {
+      const authToken = localStorage.getItem("jamit_token");
+      if (authToken) {
+        fetch(`${API_URL}/api/stats/summary`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (Array.isArray(data?.recentPlays) && data.recentPlays.length > 0) {
+              setRecentTracks((prev) => {
+                const seen = new Set(prev.map((p) => p.videoId));
+                const serverRecent: RecentTrack[] = data.recentPlays
+                  .filter((rp: any) => rp?.videoId && !seen.has(rp.videoId))
+                  .map((rp: any) => ({
+                    videoId: rp.videoId,
+                    source: rp.source || "youtube",
+                    trackName: rp.trackName,
+                    artistName: rp.artistName,
+                    image: rp.image || "",
+                    playedAt: new Date(rp.playedAt).getTime() || Date.now(),
+                  }));
+                return [...prev, ...serverRecent].slice(0, 30);
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -290,6 +320,7 @@ export function GlobalPlayerProvider({
     volume: player.volume,
     isMuted: player.isMuted,
     crossfadeSec,
+    hasNextTrack: !sleepAtEndOfTrack && (queue.length > 0 || autoplay || repeatMode === "all"),
     pendingStartTimeRef: player.pendingStartTimeRef,
     onPlay: player.handlePlayEvent,
     onPause: player.handlePauseEvent,
@@ -367,6 +398,7 @@ export function GlobalPlayerProvider({
       const prev = nowPlayingRef.current;
       if (prev && prev.videoId !== track.videoId) {
         setRecentTracks((r) => appendRecent(r, prev));
+        engineRef.current?.armCrossfade();
       }
       setQueue((q) => {
         const idx = q.findIndex((item) => item.videoId === track.videoId);
@@ -550,6 +582,20 @@ export function GlobalPlayerProvider({
     }, 1000);
     return () => clearInterval(id);
   }, [isInRoom, player.nowPlaying]);
+
+  const loggedPlayRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isInRoom || !player.nowPlaying?.videoId || player.playerState !== "playing") return;
+    const track = player.nowPlaying;
+    const key = track.videoId;
+    if (loggedPlayRef.current === key) return;
+    const timer = window.setTimeout(() => {
+      if (nowPlayingRef.current?.videoId !== key) return;
+      loggedPlayRef.current = key;
+      recordListeningPlay(track, "solo", engineRef.current?.duration ? engineRef.current.duration * 1000 : track.duration_ms);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [isInRoom, player.nowPlaying, player.playerState]);
 
   const startJamFromSolo = useCallback(
     async (roomName?: string) => {

@@ -104,6 +104,9 @@ interface Props {
   forcePlayIcon?: boolean;
   crossfadeSec?: number;
   onCycleCrossfade?: () => void;
+  reactions?: Array<{ id: string; userId: string; userName: string; emoji: string; ts: number }>;
+  onSendReaction?: (emoji: string) => void;
+  syncTelemetry?: { connected: boolean; rttMs: number | null } | null;
 }
 
 export function SquarePlayer({
@@ -127,6 +130,9 @@ export function SquarePlayer({
   forcePlayIcon = false,
   crossfadeSec = 0,
   onCycleCrossfade,
+  reactions = [],
+  onSendReaction,
+  syncTelemetry,
 }: Props) {
   const isPlaying = playerState === "playing";
   const isLoading = playerState === "loading";
@@ -365,6 +371,28 @@ export function SquarePlayer({
               className="w-full h-full object-cover"
             />
           )}
+
+          {reactions.length > 0 && (
+            <div className="absolute inset-0 pointer-events-none overflow-hidden z-20">
+              {reactions.map((r, i) => {
+                const leftPct = 14 + ((r.ts + i * 29) % 72);
+                return (
+                  <div
+                    key={r.id}
+                    style={{ left: `${leftPct}%`, bottom: "12%" }}
+                    className="absolute flex flex-col items-center animate-float-reaction select-none"
+                  >
+                    <span className="text-2xl sm:text-3xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
+                      {r.emoji}
+                    </span>
+                    <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-black/70 text-[9px] font-medium text-white/90 whitespace-nowrap border border-white/15">
+                      {r.userName.split(" ")[0]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="w-[90%] flex justify-center overflow-hidden items-center mb-3 shrink-0">
@@ -482,13 +510,13 @@ export function SquarePlayer({
           )}
         </div>
       </div>
-      <div className="w-full pt-6 flex justify-between items-center -ml-4 sm:-ml-1 -mt-4 px-4 sm:px-1">
-        <div className="flex gap-2 items-center">
+      <div className="w-full pt-6 flex justify-between items-center -ml-4 sm:-ml-1 -mt-4 px-4 sm:px-1 gap-2">
+        <div className="flex gap-2 items-center min-w-0">
           {track?.videoId && (
             <button
               onClick={handleDownload}
               disabled={downloading}
-              className={`flex gap-1 items-center text-xs transition-all duration-300 disabled:opacity-50 cursor-pointer ${
+              className={`flex gap-1 items-center text-xs transition-all duration-300 disabled:opacity-50 cursor-pointer shrink-0 ${
                 downloadError
                   ? "text-red-400"
                   : "text-white/80 hover:text-white"
@@ -497,11 +525,49 @@ export function SquarePlayer({
               title={downloadError ? "Download not available for this track" : "Download"}
             >
               <FileArrowDownIcon size={22} weight="regular" />
-              {downloading ? "Downloading..." : downloadError ? "Unavailable" : "Download"}
+              <span className="hidden sm:inline">
+                {downloading ? "Downloading..." : downloadError ? "Unavailable" : "Download"}
+              </span>
             </button>
           )}
+          {syncTelemetry && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-medium text-white/75 shrink-0"
+              title={
+                syncTelemetry.connected
+                  ? "WebSocket NTP clock-offset synchronization active"
+                  : "Reconnecting WebSocket sync"
+              }
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  syncTelemetry.connected ? "bg-emerald-400" : "bg-amber-400 animate-pulse"
+                }`}
+              />
+              {syncTelemetry.connected
+                ? syncTelemetry.rttMs !== null
+                  ? `Synced · ${syncTelemetry.rttMs}ms`
+                  : "Synced"
+                : "Reconnecting"}
+            </span>
+          )}
         </div>
-        <div className="flex gap-1.5 items-center text-xs">
+        <div className="flex gap-1.5 items-center text-xs shrink-0">
+          {onSendReaction && (
+            <div className="hidden sm:flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/10">
+              {["❤️", "🔥", "🎶", "✨"].map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onSendReaction(emoji)}
+                  title={`React ${emoji}`}
+                  className="w-6 h-6 rounded-full hover:bg-white/20 active:scale-125 transition-all flex items-center justify-center text-xs cursor-pointer"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
           {onCycleCrossfade && (
             <button
               type="button"

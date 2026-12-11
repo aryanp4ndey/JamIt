@@ -193,6 +193,15 @@ body {
 
 @keyframes spin { to { transform: rotate(360deg) } }
 @keyframes bounce { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.6)} }
+@keyframes floatReaction {
+    0% { opacity: 0; transform: translateY(14px) scale(0.75); }
+    15% { opacity: 1; transform: translateY(-10px) scale(1.05); }
+    80% { opacity: 0.9; transform: translateY(-95px) scale(1); }
+    100% { opacity: 0; transform: translateY(-130px) scale(0.9); }
+}
+.animate-float-reaction {
+    animation: floatReaction 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
 
 .grain {
     position: fixed;

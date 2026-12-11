@@ -168,3 +168,28 @@ export const playlistTracks = pgTable(
 
 export type Playlist = typeof playlists.$inferSelect;
 export type PlaylistTrack = typeof playlistTracks.$inferSelect;
+
+export const listeningHistory = pgTable(
+  "listening_history",
+  {
+    id: text("id").primaryKey().default(sql`gen_random_uuid()`),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    videoId: text("video_id").notNull(),
+    source: text("source").notNull().default("youtube"),
+    trackName: text("track_name").notNull(),
+    artistName: text("artist_name").notNull(),
+    image: text("image").notNull().default(""),
+    durationMs: integer("duration_ms").notNull().default(0),
+    listenedMs: integer("listened_ms").notNull().default(0),
+    contextType: text("context_type").notNull().default("solo"),
+    playedAt: timestamp("played_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("lh_user_played_idx").on(t.userId, t.playedAt),
+    index("lh_user_track_idx").on(t.userId, t.videoId),
+  ],
+);
+
+export type ListeningHistory = typeof listeningHistory.$inferSelect;

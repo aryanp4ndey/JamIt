@@ -12,6 +12,7 @@ import * as schema from "./db/schema.js";
 import { eq, sql } from "drizzle-orm";
 import roomsRoute from "./routes/rooms.js";
 import playlistsRoute from "./routes/playlists.js";
+import statsRoute from "./routes/stats.js";
 
 import { handleWS } from "./ws/handler.js";
 import { resolveJioSaavn, resolveJioSaavnById } from "./lib/jiosaavnAudio.js";
@@ -173,6 +174,7 @@ app.on(["GET", "POST"], "/api/auth/*", async (c) => {
 
 app.route("/api/rooms", roomsRoute);
 app.route("/api/playlists", playlistsRoute);
+app.route("/api/stats", statsRoute);
 
 app.get(
   "/ws",
@@ -267,7 +269,6 @@ app.post("/api/resolve", async (c) => {
 
   const isNumericId = /^\d+$/.test(body.videoId);
   const isYouTubeId = /^[a-zA-Z0-9_-]{11}$/.test(body.videoId);
-  const preferYoutube = body.source === "youtube";
 
   function cacheAndReturn(cdnUrl: string, resolvedSource: string) {
     audioCache.set(body.videoId!, { cdnUrl, fetchedAt: Date.now() });
@@ -276,32 +277,22 @@ app.post("/api/resolve", async (c) => {
 
   let jioResult: { url: string; source: string; videoId: string } | null = null;
 
-  if (!preferYoutube) {
-    if (isNumericId) {
-      jioResult = await resolveJioSaavnById(body.videoId, body.name);
-    }
+  if (isNumericId) {
+    jioResult = await resolveJioSaavnById(body.videoId, body.name);
+  }
 
-    if (!jioResult && body.name?.trim()) {
-      jioResult = await resolveJioSaavn(body.videoId, body.name, body.artists, body.duration);
-    }
+  if (!jioResult && body.name?.trim()) {
+    jioResult = await resolveJioSaavn(body.videoId, body.name, body.artists, body.duration);
+  }
 
-    if (jioResult?.url) {
-      return cacheAndReturn(jioResult.url, "jiosaavn");
-    }
+  if (jioResult?.url) {
+    return cacheAndReturn(jioResult.url, "jiosaavn");
   }
 
   if (isYouTubeId) {
     const ytAudioUrl = await getYouTubeAudioUrl(body.videoId, AbortSignal.timeout(8000));
     if (ytAudioUrl && (await isStreamReachable(ytAudioUrl))) {
       return cacheAndReturn(ytAudioUrl, "youtube");
-    }
-  }
-
-  // Fallback to JioSaavn even when source was tagged "youtube" (e.g. Radio/Search) so mobile lockscreen <audio> works cleanly
-  if (preferYoutube && body.name?.trim()) {
-    const jioFallback = await resolveJioSaavn(body.videoId, body.name, body.artists, body.duration);
-    if (jioFallback?.url) {
-      return cacheAndReturn(jioFallback.url, "jiosaavn");
     }
   }
 

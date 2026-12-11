@@ -9,6 +9,7 @@
     "dev:single": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
     "start": "node scripts/start.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",

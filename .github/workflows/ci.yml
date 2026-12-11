@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install server dependencies
+        run: npm --prefix server ci --include=dev
+
+      - name: Install client dependencies
+        run: npm --prefix client ci --include=dev
+
+      - name: Typecheck server & client
+        run: npm --prefix server run typecheck && npm --prefix client run typecheck
+
+      - name: Build server
+        run: npm --prefix server run build
+
+      - name: Run automated unit & state tests
+        run: npm test

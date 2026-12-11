@@ -10,6 +10,7 @@
     "dev:server": "npm --prefix server run dev:single",
     "build": "npm --prefix server run build && npm --prefix client run build",
     "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "test": "npm --prefix server test && npm --prefix server exec -- tsx --test client/tests/clientUtils.test.ts",
     "db:migrate": "npm --prefix server run db:migrate"
   },
   "dependencies": {

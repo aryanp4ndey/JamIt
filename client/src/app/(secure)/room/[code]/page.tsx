@@ -21,6 +21,7 @@ import {
 } from "@/utils/roomHelpers";
 import { usePlaylists } from "@/hooks/usePlaylists";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
+import { recordListeningPlay } from "@/lib/statsTracker";
 import { RightSidebar } from "@/components/Player/ui/RightSidebar";
 import { RoomLoading } from "@/components/Player/ui/RoomLoading";
 import { SearchOverlay } from "@/components/Player/ui/SearchOverlay";
@@ -127,6 +128,8 @@ export default function RoomPage() {
   const {
     connected,
     initialDataLoaded,
+    syncRttMs,
+    reactions,
     isHost: socketIsHost,
     isHostActive,
     members,
@@ -150,6 +153,7 @@ export default function RoomPage() {
     removeFromQueue,
     cycleQueueCurrent,
     clearQueue,
+    sendReaction,
     unreadChatCount,
     resetUnreadChat,
   } = useRoomSocket({
@@ -1162,6 +1166,19 @@ export default function RoomPage() {
     onPlayPauseAction,
   ]);
 
+  const loggedRoomPlayRef = useRef<string | null>(null);
+  useEffect(() => {
+    const track = player.nowPlaying;
+    if (!joined || !track?.videoId || player.playerState !== "playing") return;
+    const key = track.videoId;
+    if (loggedRoomPlayRef.current === key) return;
+    const timer = window.setTimeout(() => {
+      loggedRoomPlayRef.current = key;
+      recordListeningPlay(track, "room", engineRef.current?.duration ? engineRef.current.duration * 1000 : track.duration_ms);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [joined, player.nowPlaying, player.playerState]);
+
   const handleLeave = () => {
     leaveRoom();
     router.replace("/browse");
@@ -1306,6 +1323,9 @@ export default function RoomPage() {
                         crossfadeSec={crossfadeSec}
                         onCycleCrossfade={handleCycleCrossfade}
                         forcePlayIcon={listenerMuted && !canControlPlayback}
+                        reactions={reactions}
+                        onSendReaction={sendReaction}
+                        syncTelemetry={{ connected, rttMs: syncRttMs }}
                       />
                     </aside>
 

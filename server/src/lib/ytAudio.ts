@@ -2,6 +2,7 @@
 import YTMusic from "ytmusic-api";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { extractArtistName, parseDurationMs } from "./matching.js";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 // @ts-ignore - ytdl-core-enhanced has broken typings
@@ -100,7 +101,7 @@ export async function searchYouTubeWithMetadata(query: string): Promise<YouTubeS
     return {
       videoId: s.videoId,
       thumbnail: bestThumbnail(s.thumbnails) || `https://i.ytimg.com/vi/${s.videoId}/maxresdefault.jpg`,
-      durationMs: (s.duration || 0) * 1000,
+      durationMs: parseDurationMs((s as any).duration),
     };
   } catch (err) {
     console.error(`[ytAudio] searchYouTubeWithMetadata("${query}") failed:`, err);
@@ -115,9 +116,9 @@ export async function searchYouTubeResults(query: string): Promise<YouTubeMusicS
     return results.slice(0, 10).map((s) => ({
       videoId: s.videoId,
       name: s.name,
-      artist: s.artist?.name || "",
-      thumbnail: bestThumbnail(s.thumbnails) || "",
-      durationMs: (s.duration || 0) * 1000,
+      artist: extractArtistName((s as any).artist ?? (s as any).artists),
+      thumbnail: bestThumbnail((s as any).thumbnails) || upscaleThumbnail((s as any).thumbnail || ""),
+      durationMs: parseDurationMs((s as any).duration),
     }));
   } catch (err) {
     console.error(`[ytAudio] searchYouTubeResults("${query}") failed:`, err);
@@ -162,12 +163,16 @@ export async function getRadioRecommendations(params: {
         .slice(0, 10)
         .map((item) => {
           seenIds.add(item.videoId);
+          const rawItem = item as any;
           return {
             videoId: item.videoId,
             name: item.title,
-            artist: item.artists?.name || "",
-            thumbnail: bestThumbnail(item.thumbnails) || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
-            durationMs: (item.duration || 0) * 1000,
+            artist: extractArtistName(rawItem.artists ?? rawItem.artist),
+            thumbnail:
+              upscaleThumbnail(rawItem.thumbnail || "") ||
+              bestThumbnail(rawItem.thumbnails) ||
+              `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+            durationMs: parseDurationMs(rawItem.duration),
           };
         });
       if (mapped.length > 0) return mapped;

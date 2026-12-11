@@ -6,7 +6,7 @@
   "start_url": "/browse",
   "display": "standalone",
   "background_color": "#000000",
-  "theme_color": "#334EAC",
+  "theme_color": "#000000",
   "orientation": "any",
   "icons": [
     {
@@ -26,6 +26,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Music Home",
+      "short_name": "Home",
+      "description": "Open your personal music home, mixes, and playlists",
+      "url": "/browse",
+      "icons": [{ "src": "/publiclogo.png", "sizes": "512x512", "type": "image/png" }]
+    },
+    {
+      "name": "Start a Jam Room",
+      "short_name": "Jam Room",
+      "description": "Browse or start a synced listening room with friends",
+      "url": "/browse#rooms",
+      "icons": [{ "src": "/publiclogo.png", "sizes": "512x512", "type": "image/png" }]
     }
   ],
   "categories": ["music", "entertainment"]

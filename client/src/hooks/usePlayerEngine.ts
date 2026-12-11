@@ -3,6 +3,14 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Track } from "@/utils/types";
 import { resolveTrackSource } from "@/utils/ytdl";
 
+function getArtistHint(track: Track | null | undefined): string {
+  if (!track?.artists?.length) return "";
+  return track.artists
+    .map((a) => a?.name?.trim() || "")
+    .filter((name) => name.length > 0 && !/^(unknown|unknown artist|various artists)$/i.test(name))
+    .join(", ");
+}
+
 interface PlayerEngineConfig {
   token?: string;
   nowPlaying: Track | null;
@@ -10,6 +18,7 @@ interface PlayerEngineConfig {
   volume: number;
   isMuted: boolean;
   crossfadeSec?: number;
+  hasNextTrack?: boolean;
   pendingStartTimeRef: React.MutableRefObject<number>;
   onPlay: () => void;
   onPause: () => void;
@@ -80,6 +89,8 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   const keepaliveRef = useRef<HTMLAudioElement | null>(null);
   const keepaliveUrlRef = useRef<string | null>(null);
   const keepaliveUnlockedRef = useRef(false);
+  const secondaryUnlockedRef = useRef(false);
+  const isCrossfadeStartingRef = useRef(false);
   const activeAudioRef = useRef<"a" | "b">("a");
   const playerRef = useRef<any>(null);
   const apiReadyRef = useRef(false);
@@ -324,6 +335,29 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       });
     }
 
+    // Also unlock the secondary crossfade audio element while user gesture is active
+    if (
+      !secondaryUnlockedRef.current &&
+      audio2Ref.current &&
+      audio !== audio2Ref.current &&
+      !audio2Ref.current.src &&
+      keepaliveUrlRef.current &&
+      typeof document !== "undefined" &&
+      !document.hidden
+    ) {
+      const b = audio2Ref.current;
+      secondaryUnlockedRef.current = true;
+      b.src = keepaliveUrlRef.current;
+      b.volume = 0.001;
+      b.play().then(() => {
+        b.pause();
+        b.removeAttribute("src");
+        b.load();
+      }).catch(() => {
+        secondaryUnlockedRef.current = false;
+      });
+    }
+
     audio.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
     return audio.play().catch((err: DOMException) => {
       if (err.name === "AbortError") {
@@ -443,11 +477,13 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         incoming.addEventListener("loadedmetadata", onLoaded);
 
         const durationMs = pendingFade.sec * 1000;
-        const startedAt = Date.now();
         isCrossfadingRef.current = true;
+        isCrossfadeStartingRef.current = true;
         if (crossfadeIntRef.current) clearInterval(crossfadeIntRef.current);
 
         incoming.play().then(() => {
+          isCrossfadeStartingRef.current = false;
+          const startedAt = Date.now();
           startAudioProgress(lastVideoIdRef.current ?? "");
           crossfadeIntRef.current = setInterval(() => {
             const p = Math.min(1, (Date.now() - startedAt) / durationMs);
@@ -472,6 +508,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
             }
           }, 50);
         }).catch(() => {
+          isCrossfadeStartingRef.current = false;
           // Fallback to active unlocked element if browser blocks play on incoming
           cancelCrossfade();
           try {
@@ -546,8 +583,17 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         currentTimeRef.current = cur;
         setDuration(dur);
         if (dur > 0) setProgress((cur / dur) * 100);
-        if (dur > 0 && cur >= dur - 1 && !endedSentRef.current && !youtubeErrorRef.current) {
+        const fadeSec = configRef.current.crossfadeSec ?? 0;
+        const canEarlyFade =
+          Boolean(configRef.current.hasNextTrack) &&
+          fadeSec > 0 &&
+          dur > fadeSec + 6 &&
+          typeof document !== "undefined" &&
+          !document.hidden;
+        const leadSec = canEarlyFade ? fadeSec + 0.35 : 1;
+        if (dur > 0 && cur >= dur - leadSec && !endedSentRef.current && !youtubeErrorRef.current) {
           endedSentRef.current = true;
+          if (canEarlyFade) crossfadeArmedRef.current = true;
           configRef.current.onTrackEnd();
           return;
         }
@@ -634,7 +680,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
             setMode("idle");
             const track = configRef.current.nowPlaying;
             if (track?.videoId === videoId) {
-              resolveTrackSource(videoId, track.name ?? "", track.artists?.[0]?.name, configRef.current.token, track.duration_ms, "youtube", resolveAbortRef.current?.signal)
+              resolveTrackSource(videoId, track.name ?? "", getArtistHint(track), configRef.current.token, track.duration_ms, "youtube", resolveAbortRef.current?.signal)
                 .then((result) => {
                   if (lastVideoIdRef.current !== ytVideoId) { return; }
                   if (result.audioUrl) {
@@ -713,7 +759,6 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     const canOverlapFade =
       wantCrossfade &&
       fadeSec > 0 &&
-      hasFreshCachedUrl &&
       lastModeRef.current === "audio" &&
       activeEl &&
       !activeEl.paused &&
@@ -721,6 +766,8 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       !document.hidden;
 
     if (canOverlapFade && activeEl) {
+      resolveAbortRef.current?.abort();
+      resolveAbortRef.current = new AbortController();
       cancelCrossfade();
       cleanupCurrentAudio();
       crossfadeFromRef.current = { audio: activeEl, sec: fadeSec };
@@ -752,11 +799,13 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       return;
     }
 
-    setMode("resolving");
+    if (!canOverlapFade) {
+      setMode("resolving");
+    }
 
     const signal = resolveAbortRef.current?.signal;
 
-    resolveTrackSource(videoId, track?.name ?? "", track?.artists?.[0]?.name, cfg1.token, track?.duration_ms, track?.source, signal)
+    resolveTrackSource(videoId, track?.name ?? "", getArtistHint(track), cfg1.token, track?.duration_ms, track?.source, signal)
       .then((result) => {
         if (videoId !== lastVideoIdRef.current) { return; }
         if (result.audioUrl) {
@@ -780,7 +829,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       const audio = getActiveAudio();
       if (!audio || !audio.src) return;
       if (config.isPlaying) {
-        if (audio.paused) safePlay(audio);
+        if (audio.paused && !isCrossfadeStartingRef.current) safePlay(audio);
       } else {
         cancelCrossfade();
         stopKeepalive();
@@ -948,7 +997,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     resolveTrackSource(
       track.videoId,
       track.name ?? "",
-      track.artists?.[0]?.name,
+      getArtistHint(track),
       configRef.current.token,
       track.duration_ms,
       track.source,

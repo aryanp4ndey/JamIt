@@ -256,8 +256,9 @@ type IncomingMessage =
   | { type: "playback:ended"; currentTime?: number }
   | { type: "playback:mode"; shuffle?: boolean; repeatMode?: RepeatMode }
   | { type: "playback:sync_request" }
-  | { type: "clock_sync_request" }
+  | { type: "clock_sync_request"; clientTime?: number }
   | { type: "chat:send"; text: string }
+  | { type: "reaction:send"; emoji: string }
   | { type: "queue:add"; track: QueueTrack }
   | { type: "queue:remove"; trackId: string }
   | { type: "queue:cycle_current"; trackId: string }
@@ -359,6 +360,8 @@ export async function handleWS(ws: any, url: URL) {
   }
 
   const socketId = nanoid();
+  const ALLOWED_REACTIONS = new Set(["❤️", "🔥", "🎶", "🤯", "✨", "🙌"]);
+  let lastReactionAt = 0;
   const client: WSClient = {
     id: socketId,
     userId: user.id,
@@ -477,7 +480,25 @@ export async function handleWS(ws: any, url: URL) {
           ws.send(JSON.stringify({
             type: "clock_sync",
             serverTime: Date.now(),
+            ...(typeof msg.clientTime === "number" ? { clientTime: msg.clientTime } : {}),
           }));
+          break;
+        }
+        case "reaction:send": {
+          const emoji = typeof msg.emoji === "string" ? msg.emoji.trim() : "";
+          if (!ALLOWED_REACTIONS.has(emoji)) return;
+          if (serverNow - lastReactionAt < 350) return;
+          lastReactionAt = serverNow;
+          broadcast(roomCode, {
+            type: "room:reaction",
+            reaction: {
+              id: nanoid(),
+              userId: user.id,
+              userName: user.name,
+              emoji,
+              ts: serverNow,
+            },
+          });
           break;
         }
         case "chat:send": {

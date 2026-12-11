@@ -61,8 +61,16 @@ interface SeekMessage {
   anchorServerTime: number;
 }
 
+export interface LiveReaction {
+  id: string;
+  userId: string;
+  userName: string;
+  emoji: string;
+  ts: number;
+}
+
 type RoomSocketMessage =
-  | { type: "clock_sync"; serverTime: number }
+  | { type: "clock_sync"; serverTime: number; clientTime?: number }
   | {
       type: "play";
       videoId: string;
@@ -113,7 +121,8 @@ type RoomSocketMessage =
     }
   | { type: "room:playback_mode"; playbackMode: PlaybackMode }
   | { type: "room:queue_update"; queue?: Track[]; recentTracks?: RecentTrack[] }
-  | { type: "track:preresolved"; videoId: string; audioUrl: string };
+  | { type: "track:preresolved"; videoId: string; audioUrl: string }
+  | { type: "room:reaction"; reaction: LiveReaction };
 
 interface UseRoomSocketProps {
   roomCode: string | null;
@@ -141,6 +150,7 @@ export function useRoomSocket({
   const [connected, setConnected] = useState(false);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [syncRttMs, setSyncRttMs] = useState<number | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [isHostActive, setIsHostActive] = useState(true);
   const [members, setMembers] = useState<Member[]>([]);
@@ -152,6 +162,7 @@ export function useRoomSocket({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [recentTracks, setRecentTracks] = useState<RecentTrack[]>([]);
   const [queue, setQueue] = useState<Track[]>([]);
+  const [reactions, setReactions] = useState<LiveReaction[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const onPlayRef = useRef(onPlay);
@@ -218,6 +229,7 @@ export function useRoomSocket({
     ws.onopen = () => {
       setConnected(true);
       reconnectAttemptRef.current = 0;
+      ws.send(JSON.stringify({ type: "clock_sync_request", clientTime: Date.now() }));
       const pending = pendingMessagesRef.current;
       pendingMessagesRef.current = [];
       for (const msg of pending) {
@@ -243,9 +255,23 @@ export function useRoomSocket({
 
       switch (msg.type) {
         case "clock_sync": {
-          const offset = msg.serverTime - Date.now();
+          const now = Date.now();
+          let rtt = 0;
+          if (typeof msg.clientTime === "number") {
+            rtt = Math.max(0, now - msg.clientTime);
+            setSyncRttMs(rtt);
+          }
+          const offset = msg.serverTime + rtt / 2 - now;
           clockOffsetRef.current = offset;
           setClockOffsetMs(offset);
+          break;
+        }
+        case "room:reaction": {
+          const r = msg.reaction;
+          setReactions((prev) => [...prev.slice(-15), r]);
+          window.setTimeout(() => {
+            setReactions((prev) => prev.filter((item) => item.id !== r.id));
+          }, 2600);
           break;
         }
         case "room:joined":
@@ -457,10 +483,27 @@ export function useRoomSocket({
     safeSend(JSON.stringify({ type: "queue:clear" }));
   }, [safeSend]);
 
+  const sendReaction = useCallback(
+    (emoji: string) => {
+      safeSend(JSON.stringify({ type: "reaction:send", emoji }));
+    },
+    [safeSend],
+  );
+
+  useEffect(() => {
+    if (!connected) return;
+    const id = window.setInterval(() => {
+      safeSend(JSON.stringify({ type: "clock_sync_request", clientTime: Date.now() }));
+    }, 25_000);
+    return () => window.clearInterval(id);
+  }, [connected, safeSend]);
+
   return {
     connected,
     initialDataLoaded,
     clockOffsetMs,
+    syncRttMs,
+    reactions,
     isHost,
     isHostActive,
     members,
@@ -484,6 +527,7 @@ export function useRoomSocket({
     removeFromQueue,
     cycleQueueCurrent,
     clearQueue,
+    sendReaction,
     unreadChatCount,
     resetUnreadChat: useCallback(() => setUnreadChatCount(0), []),
   };
