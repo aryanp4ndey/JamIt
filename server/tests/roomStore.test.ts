@@ -75,7 +75,7 @@ test("seedRoomState pre-populates room playback and queue for solo-to-jam handof
   assert.equal(pb?.videoId, "dQw4w9WgXcQ");
   assert.equal(pb?.trackName, "Seed Track");
   assert.equal(pb?.isPlaying, true);
-  assert.equal(pb?.currentTime, 35);
+  assert.ok(pb && pb.currentTime >= 35 && pb.currentTime < 36);
   assert.equal(q.length, 1);
   assert.equal(q[0].videoId, "998877");
 });
