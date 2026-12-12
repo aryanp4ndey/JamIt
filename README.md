@@ -3,6 +3,38 @@
 Real-time collaborative music rooms and solo streaming PWA — synced playback with NTP RTT telemetry, equal-power audio crossfade, live room reactions, persistent listening stats, and dual-source audio resolution.
 
 [![CI](https://github.com/aryanp4ndey/JamIt/actions/workflows/ci.yml/badge.svg)](https://github.com/aryanp4ndey/JamIt/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20App-jamm--it.vercel.app-111827?style=flat&logo=vercel)](https://jamm-it.vercel.app)
+
+<p align="center">
+  <img src="./docs/demo.gif" alt="JamIt Walkthrough — Browse Home, Synced Lyrics, Crossfade & Live Jam Room Reactions" width="900" />
+</p>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/browse-home.png" alt="Solo Browse Home & Quick Vibe Mixes" /><br />
+      <sub><strong>Music Home</strong> — Album-themed hero card, Liked collection & Spotify Quick Vibe Mixes</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/player-lyrics.png" alt="Expanded Player with Synced Lyrics & Autoplay Radio" /><br />
+      <sub><strong>Expanded Player</strong> — Time-synced lyrics, equal-power crossfade & Autoplay Radio queue</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/jam-room.png" alt="Real-time Jam Room with Reactions and RTT Telemetry" /><br />
+      <sub><strong>Real-Time Jam Room</strong> — NTP sync telemetry (<code>Synced · ms</code>) & floating emoji reactions</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/mobile-pwa.png" alt="Mobile PWA & Background Playback Experience" /><br />
+      <sub><strong>Mobile PWA</strong> — iOS/Android safe-area responsive layout, mini-player & lock-screen MediaSession</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
