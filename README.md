@@ -209,7 +209,6 @@ Every push and pull request to `main` automatically runs these checks in [GitHub
 
 ---
 
-## License & Attribution
+## License
 
-Non-Commercial Educational License — see [LICENSE](./LICENSE).
-Based on [blu3](https://github.com/bluwwi/blu3) by Heet Vavadiya.
+See [LICENSE](./LICENSE).
