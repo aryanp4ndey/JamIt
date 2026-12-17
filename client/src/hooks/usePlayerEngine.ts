@@ -89,7 +89,9 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   const keepaliveRef = useRef<HTMLAudioElement | null>(null);
   const keepaliveUrlRef = useRef<string | null>(null);
   const keepaliveUnlockedRef = useRef(false);
+  const primaryUnlockedRef = useRef(false);
   const secondaryUnlockedRef = useRef(false);
+  const awaitingGesturePlayRef = useRef(false);
   const isCrossfadeStartingRef = useRef(false);
   const activeAudioRef = useRef<"a" | "b">("a");
   const playerRef = useRef<any>(null);
@@ -189,18 +191,27 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         fn();
       };
 
+      const isSilentKeepalive = () => Boolean(keepaliveUrlRef.current && el.src === keepaliveUrlRef.current);
+
       el.onplay = guard(() => {
+        if (isSilentKeepalive()) return;
+        awaitingGesturePlayRef.current = false;
         stopKeepalive();
         configRef.current.onPlay();
       });
-      el.onpause = guard(() => configRef.current.onPause());
+      el.onpause = guard(() => {
+        if (isSilentKeepalive()) return;
+        configRef.current.onPause();
+      });
       el.onended = guard(() => {
+        if (isSilentKeepalive()) return;
         if (!endedSentRef.current && !youtubeErrorRef.current) {
           endedSentRef.current = true;
           configRef.current.onTrackEnd();
         }
       });
       el.onerror = guard(() => {
+        if (isSilentKeepalive()) return;
         el.pause();
         const vid = lastVideoIdRef.current;
         const fallbackRel = vid ? fallbackUrlsRef.current.get(vid) : undefined;
@@ -327,46 +338,81 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   }, []);
 
   // ── Safe audio play (calls play immediately to keep Android/Samsung background audio focus) ──
-  const safePlay = useCallback((audio: HTMLAudioElement) => {
-    if (!audio.src || audio.src === "") { return Promise.resolve(); }
+  const unlockMediaElement = useCallback((
+    el: HTMLAudioElement | null,
+    flagRef: { current: boolean },
+    pauseWhenDone = true,
+  ) => {
+    if (!el || flagRef.current) return;
+    const silentUrl = keepaliveUrlRef.current;
+    if (!silentUrl) return;
+    if (typeof document !== "undefined" && document.hidden) return;
 
-    if (
-      !keepaliveUnlockedRef.current &&
-      keepaliveRef.current &&
-      typeof document !== "undefined" &&
-      !document.hidden
-    ) {
-      const ka = keepaliveRef.current;
-      keepaliveUnlockedRef.current = true;
-      ka.volume = 0.001;
-      ka.play().then(() => {
-        if (lastModeRef.current === "audio") ka.pause();
-      }).catch(() => {
-        keepaliveUnlockedRef.current = false;
+    flagRef.current = true;
+    const rawSrc = el.getAttribute("src");
+    // Only prime with silent WAV if no real track URL is loaded yet.
+    if (!rawSrc || el.src === silentUrl) {
+      el.muted = false;
+      el.volume = 0.001;
+      if (el.src !== silentUrl) {
+        el.src = silentUrl;
+      }
+      el.play().then(() => {
+        // Keep the unlocked element intact without removeAttribute("src") or .load(); don't pause if a real track replaced it.
+        if (pauseWhenDone && el.src === silentUrl) {
+          el.pause();
+        }
+      }).catch((err: DOMException) => {
+        if (err?.name !== "AbortError") {
+          flagRef.current = false;
+        }
       });
     }
+  }, []);
 
-    // Also unlock the secondary crossfade audio element while user gesture is active
-    if (
-      !secondaryUnlockedRef.current &&
-      audio2Ref.current &&
-      audio !== audio2Ref.current &&
-      !audio2Ref.current.src &&
-      keepaliveUrlRef.current &&
-      typeof document !== "undefined" &&
-      !document.hidden
-    ) {
-      const b = audio2Ref.current;
-      secondaryUnlockedRef.current = true;
-      b.src = keepaliveUrlRef.current;
-      b.volume = 0.001;
-      b.play().then(() => {
-        b.pause();
-        b.removeAttribute("src");
-        b.load();
-      }).catch(() => {
-        secondaryUnlockedRef.current = false;
+  // Synchronously unlock audio elements on user gestures for iOS Safari / iOS PWA,
+  // and resume playback after click handlers if an earlier async play() hit NotAllowedError.
+  useEffect(() => {
+    const onGestureUnlock = () => {
+      unlockMediaElement(audioRef.current, primaryUnlockedRef, true);
+      unlockMediaElement(audio2Ref.current, secondaryUnlockedRef, true);
+      unlockMediaElement(keepaliveRef.current, keepaliveUnlockedRef, lastModeRef.current !== "youtube");
+    };
+
+    const onGestureResume = () => {
+      if (!awaitingGesturePlayRef.current) return;
+      const active = activeAudioRef.current === "b" ? audio2Ref.current : audioRef.current;
+      if (!active || !active.getAttribute("src") || !configRef.current.isPlaying) return;
+      awaitingGesturePlayRef.current = false;
+      primaryUnlockedRef.current = true;
+      active.muted = false;
+      active.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
+      active.play().catch((err: DOMException) => {
+        if (err?.name === "NotAllowedError") {
+          awaitingGesturePlayRef.current = true;
+          primaryUnlockedRef.current = false;
+          configRef.current.onPause();
+        }
       });
+    };
+
+    const unlockEvents = ["touchstart", "pointerdown", "mousedown", "keydown"] as const;
+    unlockEvents.forEach((evt) => window.addEventListener(evt, onGestureUnlock, { capture: true, passive: true }));
+    window.addEventListener("click", onGestureResume, { capture: false });
+    window.addEventListener("keydown", onGestureResume, { capture: false });
+    return () => {
+      unlockEvents.forEach((evt) => window.removeEventListener(evt, onGestureUnlock, { capture: true }));
+      window.removeEventListener("click", onGestureResume, { capture: false });
+      window.removeEventListener("keydown", onGestureResume, { capture: false });
+    };
+  }, [unlockMediaElement]);
+
+  const safePlay = useCallback((audio: HTMLAudioElement) => {
+    if (!audio.getAttribute("src") || audio.src === "") { return Promise.resolve(); }
+
+    unlockMediaElement(keepaliveRef.current, keepaliveUnlockedRef, lastModeRef.current !== "youtube");
+    if (audio !== audio2Ref.current) {
+      unlockMediaElement(audio2Ref.current, secondaryUnlockedRef, true);
     }
 
     audio.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
@@ -378,19 +424,51 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
       if (err.name === "NotAllowedError") {
         // Fallback to primary element (elA) if secondary crossfade element lacks background gesture activation
         const primary = audioRef.current;
-        if (primary && audio !== primary && audio.src) {
+        if (primary && audio !== primary && audio.getAttribute("src")) {
           activeAudioRef.current = "a";
           primary.muted = false;
           primary.preload = "auto";
-          primary.src = audio.src;
+          if (primary.src !== audio.src) {
+            primary.src = audio.src;
+            primary.load();
+          }
           primary.volume = configRef.current.isMuted ? 0 : configRef.current.volume / 100;
-          return primary.play().catch(() => {});
+          return primary.play().catch((primaryErr: DOMException) => {
+            if (primaryErr?.name === "NotAllowedError") {
+              awaitingGesturePlayRef.current = true;
+              primaryUnlockedRef.current = false;
+              configRef.current.onPause();
+            }
+          });
         }
+        awaitingGesturePlayRef.current = true;
+        if (audio === audioRef.current) {
+          primaryUnlockedRef.current = false;
+        } else if (audio === audio2Ref.current) {
+          secondaryUnlockedRef.current = false;
+        }
+        configRef.current.onPause();
         return;
       }
       abortCountRef.current = 0;
+
+      const vid = lastVideoIdRef.current;
+      const fallbackRel = vid ? fallbackUrlsRef.current.get(vid) : undefined;
+      if (vid && fallbackRel) {
+        fallbackUrlsRef.current.delete(vid);
+        resolvedUrlsRef.current.set(vid, fallbackRel);
+        resolvedTimestampsRef.current.set(vid, Date.now());
+        const resumeAt = audio.currentTime > 0.5 ? audio.currentTime : currentTimeRef.current;
+        startAudioRef.current(fallbackRel, resumeAt);
+        return;
+      }
+      if (vid && /^[a-zA-Z0-9_-]{11}$/.test(vid) && !resolvedYoutubeRef.current.has(vid)) {
+        resolvedYoutubeRef.current.add(vid);
+        resolvedUrlsRef.current.delete(vid);
+        startYTRef.current(vid, currentTimeRef.current);
+      }
     });
-  }, []);
+  }, [unlockMediaElement]);
 
   // ── Cleanup current audio (keep element alive for overlap) ──
   const cleanupCurrentAudio = useCallback(() => {
@@ -407,10 +485,11 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     suppressCallbacksRef.current = true;
     cancelCrossfade();
     cleanupCurrentAudio();
+    awaitingGesturePlayRef.current = false;
     const a1 = audioRef.current;
-    if (a1) { a1.pause(); a1.src = ""; a1.load(); }
+    if (a1) { a1.pause(); a1.src = ""; a1.load(); primaryUnlockedRef.current = false; }
     const a2 = audio2Ref.current;
-    if (a2) { a2.pause(); a2.src = ""; a2.load(); }
+    if (a2) { a2.pause(); a2.src = ""; a2.load(); secondaryUnlockedRef.current = false; }
   };
 
   // ── YT progress polling ──
@@ -476,6 +555,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
         incoming.preload = "auto";
         if (incoming.src !== streamingUrl) {
           incoming.src = streamingUrl;
+          incoming.load();
         }
         incoming.volume = 0;
 
@@ -578,6 +658,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
     target.preload = "auto";
     if (target.src !== streamingUrl) {
       target.src = streamingUrl;
+      target.load();
     }
     target.volume = getTargetVolume();
 
@@ -613,7 +694,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
           return;
         }
         if (a.paused) {
-          if (configRef.current.isPlaying) safePlay(a);
+          if (configRef.current.isPlaying && !awaitingGesturePlayRef.current) safePlay(a);
           return;
         }
         const cur = a.currentTime;
@@ -1019,6 +1100,7 @@ export function usePlayerEngine(config: PlayerEngineConfig): PlayerEngineResult 
   const preloadAudioData = useCallback((url: string) => {
     const inactive = getInactiveAudio();
     if (!inactive) return;
+    if (inactive === audio2Ref.current && !secondaryUnlockedRef.current) return;
     const fullUrl = buildStreamingUrl(url);
     if (inactive.src === fullUrl) return;
     inactive.preload = "auto";
